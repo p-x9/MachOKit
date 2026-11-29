@@ -536,8 +536,11 @@ fileprivate extension MachOFile {
     func textOffset(in cache: DyldCache) -> UInt64? {
         let loadCommands = loadCommands
         let text: (any SegmentCommandProtocol)? = loadCommands.text64 ?? loadCommands.text
-        guard let text else { return nil }
-        return numericCast(text.virtualMemoryAddress) - cache.mainCacheHeader.sharedRegionStart
+        guard let text,
+              let address = UInt64(exactly: text.virtualMemoryAddress),
+              let baseAddress = cache.mainCacheUnslidLoadAddress,
+              address >= baseAddress else { return nil }
+        return address - baseAddress
     }
 
     func textOffset(in cache: FullDyldCache) -> UInt64? {

@@ -65,6 +65,11 @@ public struct DyldCacheLoaded: DyldCacheRepresentable {
 
     /// Pointer of main cache
     public var mainCachePtr: UnsafeRawPointer {
+        guard let mainCacheHeader = _mainCacheHeader,
+              mainCacheHeader.hasProperty(\.sharedRegionStart),
+              header.hasProperty(\.sharedRegionStart) else {
+            return ptr
+        }
         let diff = header.sharedRegionStart - mainCacheHeader.sharedRegionStart
         return ptr.advanced(by: -numericCast(diff))
     }
