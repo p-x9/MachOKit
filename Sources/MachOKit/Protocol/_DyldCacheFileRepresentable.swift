@@ -35,7 +35,8 @@ extension _DyldCacheFileRepresentable {
             return mainHeader.sharedRegionStart
         }
 
-        // Headers without sharedRegionStart predate split caches.
+        // A cache without sharedRegionStart is a single file, so its first
+        // mapping starts at the unslid base address of the main cache.
         return mappingInfos?.first?.address
     }
 }
