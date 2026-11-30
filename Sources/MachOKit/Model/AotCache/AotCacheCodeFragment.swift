@@ -39,7 +39,8 @@ extension AotCacheCodeFragment {
         x86DyldCache cache: Cache
     ) -> String? {
         if type == .runtime { return "RuntimeRoutines" }
-        let address = cache.mainCacheHeader.sharedRegionStart + numericCast(layout.image_path_offset)
+        guard let baseAddress = cache.mainCacheUnslidLoadAddress else { return nil }
+        let address = baseAddress + numericCast(layout.image_path_offset)
         guard let fileOffset = cache.fileOffset(
             of: address
         ) else { return nil }

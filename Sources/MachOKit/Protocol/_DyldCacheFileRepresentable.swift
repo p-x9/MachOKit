@@ -28,6 +28,20 @@ where MappingInfos == [DyldCacheMappingInfo],
 }
 
 extension _DyldCacheFileRepresentable {
+    /// Unslid VM address from which cache-wide offsets are measured.
+    var mainCacheUnslidLoadAddress: UInt64? {
+        let mainHeader = mainCacheHeader
+        if mainHeader.hasProperty(\.sharedRegionStart) {
+            return mainHeader.sharedRegionStart
+        }
+
+        // A cache without sharedRegionStart is a single file, so its first
+        // mapping starts at the unslid base address of the main cache.
+        return mappingInfos?.first?.address
+    }
+}
+
+extension _DyldCacheFileRepresentable {
     @inline(__always)
     public func mappingInfo(for address: UInt64) -> DyldCacheMappingInfo? {
         guard let mappings = mappingInfos else { return nil }
@@ -112,16 +126,13 @@ extension _DyldCacheFileRepresentable {
             }
         }
 
-        let unslidLoadAddress = mainCacheHeader.sharedRegionStart
-
         let runtimeOffset: UInt64
         let onDiskDylibChainedPointerBaseAddress: UInt64
         switch slideInfo {
         case .v1:
             let value: UInt32 = fileHandle.read(offset: offset)
             guard !skipsZeroValue || value != 0 else { return nil }
-            runtimeOffset = numericCast(value) - unslidLoadAddress
-            onDiskDylibChainedPointerBaseAddress = unslidLoadAddress
+            return numericCast(value)
 
         case let .v2(slideInfo):
             let rawValue: UInt64 = fileHandle.read(offset: offset)
@@ -132,6 +143,7 @@ extension _DyldCacheFileRepresentable {
             onDiskDylibChainedPointerBaseAddress = slideInfo.value_add
 
         case .v3:
+            guard let unslidLoadAddress = mainCacheUnslidLoadAddress else { return nil }
             let rawValue: UInt64 = fileHandle.read(offset: offset)
             guard !skipsZeroValue || rawValue != 0 else { return nil }
             let _fixup = DyldChainedFixupPointerInfo.ARM64E(rawValue: rawValue)
@@ -156,6 +168,7 @@ extension _DyldCacheFileRepresentable {
             onDiskDylibChainedPointerBaseAddress = slideInfo.value_add
 
         case .v5:
+            guard let unslidLoadAddress = mainCacheUnslidLoadAddress else { return nil }
             let rawValue: UInt64 = fileHandle.read(offset: offset)
             guard !skipsZeroValue || rawValue != 0 else { return nil }
             let _fixup = DyldChainedFixupPointerInfo.ARM64ESharedCache(
@@ -256,9 +269,9 @@ extension _DyldCacheFileRepresentable {
               mainCacheHeader.hasProperty(\.objcOptsSize) else {
             return nil
         }
-        let sharedRegionStart = mainCacheHeader.sharedRegionStart
+        guard let baseAddress = mainCacheUnslidLoadAddress else { return nil }
         guard let offset = fileOffset(
-            of: sharedRegionStart + numericCast(mainCacheHeader.objcOptsOffset)
+            of: baseAddress + numericCast(mainCacheHeader.objcOptsOffset)
         ) else {
             return nil
         }
@@ -301,9 +314,9 @@ extension _DyldCacheFileRepresentable {
               mainCacheHeader.hasProperty(\.swiftOptsSize) else {
             return nil
         }
-        let sharedRegionStart = mainCacheHeader.sharedRegionStart
+        guard let baseAddress = mainCacheUnslidLoadAddress else { return nil }
         guard let offset = fileOffset(
-            of: sharedRegionStart + numericCast(mainCacheHeader.swiftOptsOffset)
+            of: baseAddress + numericCast(mainCacheHeader.swiftOptsOffset)
         ) else {
             return nil
         }
@@ -315,9 +328,9 @@ extension _DyldCacheFileRepresentable {
               mainCacheHeader.hasProperty(\.tproMappingsCount) else {
             return nil
         }
-        let sharedRegionStart = mainCacheHeader.sharedRegionStart
+        guard let baseAddress = mainCacheUnslidLoadAddress else { return nil }
         guard let offset = fileOffset(
-            of: sharedRegionStart + numericCast(mainCacheHeader.tproMappingsOffset)
+            of: baseAddress + numericCast(mainCacheHeader.tproMappingsOffset)
         ) else {
             return nil
         }
@@ -347,9 +360,9 @@ extension _DyldCacheFileRepresentable {
               mainCacheHeader.hasProperty(\.prewarmingDataSize) else {
             return nil
         }
-        let sharedRegionStart = mainCacheHeader.sharedRegionStart
+        guard let baseAddress = mainCacheUnslidLoadAddress else { return nil }
         guard let fileOffset = fileOffset(
-            of: sharedRegionStart + numericCast(mainCacheHeader.prewarmingDataOffset)
+            of: baseAddress + numericCast(mainCacheHeader.prewarmingDataOffset)
         ) else {
             return nil
         }
