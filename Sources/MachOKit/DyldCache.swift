@@ -203,20 +203,54 @@ extension DyldCache {
         return _mappingInfos
     }
 
-    /// Sequence of mapping and slide infos
+    /// Sequence of mapping and slide infos.
+    ///
+    /// For legacy caches, this derives the records from the mapping table and
+    /// attaches the header's slide info to the second mapping (the DATA region).
     public var mappingAndSlideInfos: [DyldCacheMappingAndSlideInfo]? {
-        guard header.mappingWithSlideCount > 0,
-              header.hasProperty(\.mappingWithSlideCount) else {
+        if let _mappingAndSlideInfos { return _mappingAndSlideInfos }
+        let mappings: [DyldCacheMappingAndSlideInfo]?
+        if header.hasProperty(\.mappingWithSlideOffset) {
+            mappings = readMappingAndSlideInfos()
+        } else {
+            mappings = legacyMappingAndSlideInfos()
+        }
+        _mappingAndSlideInfos = mappings
+        return mappings
+    }
+
+    private func readMappingAndSlideInfos() -> [DyldCacheMappingAndSlideInfo]? {
+        guard header.hasProperty(\.mappingWithSlideCount),
+              header.mappingWithSlideCount > 0 else {
             return nil
         }
-        if let _mappingAndSlideInfos { return _mappingAndSlideInfos }
         let mappingAndSlideInfos: DataSequence<DyldCacheMappingAndSlideInfo> = fileHandle.readDataSequence(
             offset: numericCast(header.mappingWithSlideOffset),
             numberOfElements: numericCast(header.mappingWithSlideCount)
         )
-        let _mappingAndSlideInfos = Array(mappingAndSlideInfos)
-        self._mappingAndSlideInfos = _mappingAndSlideInfos
-        return _mappingAndSlideInfos
+        return Array(mappingAndSlideInfos)
+    }
+
+    private func legacyMappingAndSlideInfos() -> [DyldCacheMappingAndSlideInfo]? {
+        guard let mappingInfos else { return nil }
+        let hasSlideInfo = header.hasProperty(\.slideInfoSizeUnused)
+            && header.slideInfoOffsetUnused > 0 && header.slideInfoSizeUnused > 0
+
+        return mappingInfos.enumerated().map { index, mapping in
+            var layout = DyldCacheMappingAndSlideInfo.Layout()
+            layout.address = mapping.address
+            layout.size = mapping.size
+            layout.fileOffset = mapping.fileOffset
+            layout.maxProt = mapping.layout.maxProt
+            layout.initProt = mapping.layout.initProt
+            // Legacy dyld associates the header's slide info with the second mapping.
+            // https://github.com/apple-oss-distributions/dyld/blob/fd8d0c4d52320ebf64db34f3cb280310d905c5ae/common/DyldSharedCache.cpp#L1695-L1715
+            if index == 1, hasSlideInfo {
+                layout.slideInfoFileOffset = header.slideInfoOffsetUnused
+                layout.slideInfoFileSize = header.slideInfoSizeUnused
+            }
+            return .init(layout: layout)
+        }
     }
 
     /// Sequence of image infos.

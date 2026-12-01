@@ -106,7 +106,8 @@ extension _DyldCacheFileRepresentable {
         at offset: UInt64,
         skipsZeroValue: Bool
     ) -> UInt64? {
-        guard let mapping = mappingAndSlideInfo(forFileOffset: offset) else {
+        guard header.hasProperty(\.mappingWithSlideOffset),
+              let mapping = mappingAndSlideInfo(forFileOffset: offset) else {
             return nil
         }
         guard let slideInfo = mapping.slideInfo(in: self) else {
