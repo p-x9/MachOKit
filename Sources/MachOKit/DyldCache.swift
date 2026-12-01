@@ -244,7 +244,7 @@ extension DyldCache {
             layout.maxProt = mapping.layout.maxProt
             layout.initProt = mapping.layout.initProt
             // Legacy dyld associates the header's slide info with the second mapping.
-            // https://github.com/apple-oss-distributions/dyld/blob/fd8d0c4d52320ebf64db34f3cb280310d905c5ae/common/DyldSharedCache.cpp#L1695-L1715
+            // https://github.com/apple-oss-distributions/dyld/blob/fd8d0c4d52320ebf64db34f3cb280310d905c5ae/common/DyldSharedCache.cpp#L1870-L1875
             if index == 1, hasSlideInfo {
                 layout.slideInfoFileOffset = header.slideInfoOffsetUnused
                 layout.slideInfoFileSize = header.slideInfoSizeUnused
