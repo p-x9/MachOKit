@@ -9,10 +9,8 @@
 import Foundation
 #if compiler(>=6.0) || (compiler(>=5.10) && hasFeature(AccessLevelOnImport))
 internal import FileIO
-internal import FileIOBinary
 #else
 @_implementationOnly import FileIO
-@_implementationOnly import FileIOBinary
 #endif
 
 public struct DyldCacheMappingAndSlideInfo: LayoutWrapper, Sendable {
@@ -79,70 +77,30 @@ extension DyldCacheMappingAndSlideInfo {
     ) -> DyldCacheSlideInfo? {
         _slideInfo(in: cache)
     }
-}
 
-extension DyldCacheMappingAndSlideInfo {
     internal func _slideInfoVersion<Cache: _DyldCacheFileRepresentable>(
         in cache: Cache
     ) -> DyldCacheSlideInfo.Version? {
-        guard layout.slideInfoFileOffset > 0 else { return nil }
-        let _version: UInt32 = cache.fileHandle.read(
-            offset: layout.slideInfoFileOffset
-        )
-        return .init(rawValue: numericCast(_version))
+        DyldCacheSlideInfo.readVersion(fileOffset: layout.slideInfoFileOffset, in: cache.fileHandle)
+    }
+
+    private func _slideInfo<Cache: _DyldCacheFileRepresentable>(
+        in cache: Cache
+    ) -> DyldCacheSlideInfo? {
+        guard let version = _slideInfoVersion(in: cache) else { return nil }
+        return _slideInfo(version: version, in: cache)
     }
 
     internal func _slideInfo<Cache: _DyldCacheFileRepresentable>(
+        version: DyldCacheSlideInfo.Version,
         in cache: Cache
     ) -> DyldCacheSlideInfo? {
-        guard let version = _slideInfoVersion(in: cache) else {
-            return nil
-        }
-        return _slideInfo(
+        DyldCacheSlideInfo.read(
             version: version,
-            fileHandle: cache.fileHandle
+            fileOffset: layout.slideInfoFileOffset,
+            size: layout.slideInfoFileSize,
+            in: cache.fileHandle
         )
-    }
-}
-
-extension DyldCacheMappingAndSlideInfo {
-    private func _slideInfo<File: MemoryMappedFileIOProtocol>(
-        version: DyldCacheSlideInfo.Version,
-        fileHandle: File
-    ) -> DyldCacheSlideInfo? {
-        // Note:
-        //　`slideInfoFileSize` is the layout size of `dyld_cache_slide_infoX` plus the size of arrays such as page_starts and page_extras.
-
-        let offset = layout.slideInfoFileOffset
-        switch version {
-        case .none:
-            return nil
-        case .v1:
-            let layout: DyldCacheSlideInfo1.Layout = fileHandle.read(
-                offset: offset
-            )
-            return .v1(.init(layout: layout, offset: numericCast(offset)))
-        case .v2:
-            let layout: DyldCacheSlideInfo2.Layout = fileHandle.read(
-                offset: offset
-            )
-            return .v2(.init(layout: layout, offset: numericCast(offset)))
-        case .v3:
-            let layout: DyldCacheSlideInfo3.Layout = fileHandle.read(
-                offset: offset
-            )
-            return .v3(.init(layout: layout, offset: numericCast(offset)))
-        case .v4:
-            let layout: DyldCacheSlideInfo4.Layout = fileHandle.read(
-                offset: offset
-            )
-            return .v4(.init(layout: layout, offset: numericCast(offset)))
-        case .v5:
-            let layout: DyldCacheSlideInfo5.Layout = fileHandle.read(
-                offset: offset
-            )
-            return .v5(.init(layout: layout, offset: numericCast(offset)))
-        }
     }
 }
 
