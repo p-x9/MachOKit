@@ -69,6 +69,40 @@ final class DyldCacheLegacyRebaseTests: XCTestCase {
         }
     }
 
+    func testV4ResolvesPointersAndRejectsNonPointerChainEntries() throws {
+        let base: UInt64 = 0x2000_0000
+        var slideInfo = dyld_cache_slide_info4()
+        slideInfo.version = 4
+        slideInfo.page_size = 0x1000
+        slideInfo.page_starts_offset = UInt32(MemoryLayout.size(ofValue: slideInfo))
+        slideInfo.page_starts_count = 1
+        slideInfo.page_extras_offset = slideInfo.page_starts_offset + 2
+        slideInfo.delta_mask = 0xC000_0000
+        slideInfo.value_add = base
+        var data = try makeCache(
+            magic: "dyld_v1arm64_32",
+            base: base,
+            slideInfoSize: slideInfo.page_extras_offset
+        )
+        write(slideInfo, to: &data, at: slideInfoOffset)
+        // The chain contains a pointer, a null, 42, and -1.
+        write(UInt32(0x4000_8000), to: &data, at: dataOffset)
+        write(UInt32(0x4000_0000), to: &data, at: dataOffset + 4)
+        write(UInt32(0x4000_002A), to: &data, at: dataOffset + 8)
+        write(UInt32(0x3FFF_FFFF), to: &data, at: dataOffset + 12)
+
+        try withCacheFile(data) { url in
+            let cache = try DyldCache(url: url)
+            XCTAssertEqual(cache.resolveRebase(at: UInt64(dataOffset)), base + 0x8000)
+            XCTAssertEqual(cache.resolveRebase(at: UInt64(dataOffset + 4)), 0)
+            XCTAssertNil(cache.resolveOptionalRebase(at: UInt64(dataOffset + 4)))
+            for offset in [dataOffset + 8, dataOffset + 12] {
+                XCTAssertNil(cache.resolveRebase(at: UInt64(offset)))
+                XCTAssertNil(cache.resolveOptionalRebase(at: UInt64(offset)))
+            }
+        }
+    }
+
     func testCFStringResolvesRawPointerAndEncodedNullThroughCache() throws {
         let base: UInt64 = 0x2000_0000
         let machOOffset = 0x800

@@ -174,9 +174,14 @@ extension _DyldCacheFileRepresentable {
             onDiskDylibChainedPointerBaseAddress = unslidLoadAddress
 
         case let .v4(slideInfo):
-            let deltaMask: UInt64 = 0x00000000C0000000
-            let valueMask: UInt64 = ~deltaMask
-            runtimeOffset = rawValue & valueMask
+            runtimeOffset = rawValue & ~slideInfo.delta_mask
+            if runtimeOffset == 0 { return skipsZeroValue ? nil : 0 }
+            // v4 chains can also carry small positive and negative integers.
+            // https://github.com/apple-oss-distributions/dyld/blob/4b6558a50e2ec117273396599cee84317da12375/dyld3/SharedCacheRuntime.cpp#L139-L163
+            guard runtimeOffset & 0xFFFF_8000 != 0,
+                  runtimeOffset & 0x3FFF_8000 != 0x3FFF_8000 else {
+                return nil
+            }
             onDiskDylibChainedPointerBaseAddress = slideInfo.value_add
 
         case .v5:
