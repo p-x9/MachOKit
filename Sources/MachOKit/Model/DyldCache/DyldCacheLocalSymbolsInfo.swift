@@ -13,6 +13,15 @@ public struct DyldCacheLocalSymbolsInfo: LayoutWrapper, Sendable {
 
     public var layout: Layout
     public var offset: Int // file offset from cache file starts
+
+    /// Creates local symbol info from its C layout.
+    /// - Parameter offset: Byte offset of the local symbol info, relative to the
+    ///   individual cache file when used with ``DyldCache``, or to the concatenated
+    ///   file view when used with ``FullDyldCache``.
+    public init(layout: Layout, offset: Int) {
+        self.layout = layout
+        self.offset = offset
+    }
 }
 
 extension DyldCacheLocalSymbolsInfo {
@@ -527,8 +536,11 @@ fileprivate extension MachOFile {
     func textOffset(in cache: DyldCache) -> UInt64? {
         let loadCommands = loadCommands
         let text: (any SegmentCommandProtocol)? = loadCommands.text64 ?? loadCommands.text
-        guard let text else { return nil }
-        return numericCast(text.virtualMemoryAddress) - cache.mainCacheHeader.sharedRegionStart
+        guard let text,
+              let address = UInt64(exactly: text.virtualMemoryAddress),
+              let baseAddress = cache.mainCacheUnslidLoadAddress,
+              address >= baseAddress else { return nil }
+        return address - baseAddress
     }
 
     func textOffset(in cache: FullDyldCache) -> UInt64? {

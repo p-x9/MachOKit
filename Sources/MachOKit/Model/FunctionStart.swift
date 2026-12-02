@@ -12,6 +12,11 @@ public struct FunctionStart: Sendable {
     /// Offset from start of mach header (`MachO`)
     /// File offset from mach header (`MachOFile`)
     public let offset: UInt
+
+    /// Creates a function start with the offset described by ``offset``.
+    public init(offset: UInt) {
+        self.offset = offset
+    }
 }
 
 extension FunctionStart {
@@ -23,11 +28,10 @@ extension FunctionStart {
     ) -> FunctionStart? {
         guard nextOffset < functionStartsSize else { return nil }
 
-        let (additionalOffset, size) = basePointer
-            .advanced(by: nextOffset)
-            .readULEB128()
-        nextOffset += size
+        guard let additionalOffset = basePointer.readULEB128(at: &nextOffset, maxOffset: functionStartsSize) else {
+            return nil
+        }
 
-        return .init(offset: lastFunctionOffset + additionalOffset)
+        return .init(offset: lastFunctionOffset &+ additionalOffset)
     }
 }

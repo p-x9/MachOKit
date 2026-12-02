@@ -210,7 +210,8 @@ internal struct _ObjCHashTableFileReader<Cache: _DyldCacheFileRepresentable>: _O
     let mappingEndFileOffset: UInt64
 
     init?(cache: Cache, tableOffset: Int) {
-        let address = cache.mainCacheHeader.sharedRegionStart + numericCast(tableOffset)
+        guard let baseAddress = cache.mainCacheUnslidLoadAddress else { return nil }
+        let address = baseAddress + numericCast(tableOffset)
         guard let mapping = cache.mappingInfo(for: address) else {
             return nil
         }
@@ -235,7 +236,8 @@ internal struct _ObjCHashTableFileReader<Cache: _DyldCacheFileRepresentable>: _O
         // Strings may be placed in other mapping or subcache.
         let cacheOffset = tableOffset + offset
         guard cacheOffset >= 0 else { return nil }
-        let address = cache.mainCacheHeader.sharedRegionStart + numericCast(cacheOffset)
+        guard let baseAddress = cache.mainCacheUnslidLoadAddress else { return nil }
+        let address = baseAddress + numericCast(cacheOffset)
         guard let fileOffset = cache.fileOffset(of: address) else {
             return nil
         }
@@ -279,7 +281,8 @@ extension _DyldCacheFileRepresentable {
         at offset: Int
     ) -> Layout? {
         guard offset > 0 else { return nil }
-        let address = mainCacheHeader.sharedRegionStart + numericCast(offset)
+        guard let baseAddress = mainCacheUnslidLoadAddress else { return nil }
+        let address = baseAddress + numericCast(offset)
         guard let fileOffset = fileOffset(of: address) else {
             return nil
         }

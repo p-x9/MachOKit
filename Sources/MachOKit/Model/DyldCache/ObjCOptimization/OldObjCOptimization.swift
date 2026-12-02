@@ -268,19 +268,22 @@ extension OldObjCOptimization {
         from address: UInt64,
         in machO: MachOFile
     ) -> Self? {
-        let fileOffset = if let cache = machO.cache {
+        let cache = machO.cache
+        let fileOffset = if let cache {
             cache.fileOffset(of: address)
         } else {
             machO.fileOffset(of: address)
         }
 
-        let offset = if let cache = machO.cache {
-            address - cache.mainCacheHeader.sharedRegionStart
+        guard let fileOffset else { return nil }
+        let offset: UInt64
+        if let cache {
+            guard let baseAddress = cache.mainCacheUnslidLoadAddress,
+                  address >= baseAddress else { return nil }
+            offset = address - baseAddress
         } else {
-            machO.fileOffset(of: address)
+            offset = fileOffset
         }
-
-        guard let fileOffset, let offset else { return nil }
 
         let version: UInt32 = machO.fileHandle.read(
             offset: fileOffset + numericCast(machO.headerStartOffset)

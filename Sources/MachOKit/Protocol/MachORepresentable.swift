@@ -358,28 +358,37 @@ extension MachORepresentable {
         guard let bindOperations else {
             return []
         }
-        return bindOperations.bindings(is64Bit: is64Bit)
+        return bindOperations.bindings(is64Bit: is64Bit, segmentSizes: segmentSizes)
     }
 
     public var weakBindingSymbols: [BindingSymbol] {
         guard let weakBindOperations else {
             return []
         }
-        return weakBindOperations.bindings(is64Bit: is64Bit)
+        return weakBindOperations.bindings(is64Bit: is64Bit, segmentSizes: segmentSizes)
     }
 
     public var lazyBindingSymbols: [BindingSymbol] {
         guard let lazyBindOperations else {
             return []
         }
-        return lazyBindOperations.bindings(is64Bit: is64Bit)
+        return lazyBindOperations.bindings(is64Bit: is64Bit, segmentSizes: segmentSizes)
     }
 
     public var rebases: [Rebase] {
         guard let rebaseOperations else {
             return []
         }
-        return rebaseOperations.rebases(is64Bit: is64Bit)
+        return rebaseOperations.rebases(is64Bit: is64Bit, segmentSizes: segmentSizes)
+    }
+
+    /// Read from the layout directly, so that a `vmsize` beyond `Int.max` does not trap.
+    private var segmentSizes: [UInt] {
+        if is64Bit {
+            segments64.map { UInt(truncatingIfNeeded: $0.layout.vmsize) }
+        } else {
+            segments32.map { UInt($0.layout.vmsize) }
+        }
     }
 }
 
@@ -866,7 +875,6 @@ extension MachORepresentable where IndirectSymbols.Index == Int {
                     continue
                 }
                 let indirectSymbols = indirectSymbols[indirectSymbolIndex ..< indirectSymbolIndex + count]
-                    .filter { !$0.isAbsolute }
                 for (i, indirectSymbol) in indirectSymbols.enumerated() {
                     guard let index = indirectSymbol.index,
                           0 <= index && index < symbols.count else {
@@ -897,13 +905,13 @@ extension MachORepresentable where IndirectSymbols.Index == Int {
             return nil
         }
         // https://github.com/apple-oss-distributions/ld64/blob/59a99ab60399c5e6c49e6945a9e1049c42b71135/src/other/dyldinfo.cpp#L2199
-        let extRelocBase = if header.cpuType == .x86_64 {
+        let extRelocBase: Int? = if header.cpuType == .x86_64 {
             if header.fileType == .kextBundle {
                 text.virtualMemoryAddress
             } else {
                 segments.first(
                     where: { $0.initialProtection.contains(.write) }
-                )!.virtualMemoryAddress
+                )?.virtualMemoryAddress
             }
         } else { 0 }
 
@@ -911,7 +919,9 @@ extension MachORepresentable where IndirectSymbols.Index == Int {
 
         let symbols = self.symbols
 
-        if let externalRelocations {
+        // An x86_64 image may have no writable segment. In that case only
+        // external relocations lack a base; indirect symbols are independent.
+        if let extRelocBase, let externalRelocations {
             for relocation in externalRelocations {
                 guard case let .general(info) = relocation.info else { continue }
                 guard let symbolIndex = info.symbolIndex,
@@ -952,7 +962,6 @@ extension MachORepresentable where IndirectSymbols.Index == Int {
                     continue
                 }
                 let indirectSymbols = indirectSymbols[indirectSymbolIndex ..< indirectSymbolIndex + count]
-                    .filter { !$0.isLocal }
                 for (i, indirectSymbol) in indirectSymbols.enumerated() {
                     guard let index = indirectSymbol.index,
                           0 <= index && index < symbols.count else {

@@ -18,12 +18,31 @@ final class FullDyldCacheLocateValueTests: XCTestCase {
             header.cputype = CPU_TYPE_ARM64
             header.cpusubtype = CPU_SUBTYPE_ARM64E
             header.uuid = uuids[index].uuid
+            header.mappingCount = 1
+            header.mappingWithSlideOffset = 0x258
+            header.mappingWithSlideCount = 1
+            header.codeSignatureOffset = UInt64(0x3000 + index * 0x1000)
+            header.codeSignatureSize = 0x1000
             if index == 0 {
                 header.subCacheArrayOffset = 0x400
                 header.subCacheArrayCount = 2
             }
-            var data = Data(repeating: 0, count: 16384)
+            var data = Data(repeating: 0, count: Int(header.codeSignatureOffset + header.codeSignatureSize))
             withUnsafeBytes(of: &header) { data.replaceSubrange(0..<$0.count, with: $0) }
+            var mapping = dyld_cache_mapping_info()
+            mapping.address = 0x1800_0000 + UInt64(index * 0x10000)
+            mapping.size = header.codeSignatureOffset
+            let mappingOffset = Int(header.mappingOffset)
+            withUnsafeBytes(of: &mapping) {
+                data.replaceSubrange(mappingOffset..<(mappingOffset + $0.count), with: $0)
+            }
+            var slideMapping = dyld_cache_mapping_and_slide_info()
+            slideMapping.address = mapping.address
+            slideMapping.size = mapping.size
+            let slideMappingOffset = Int(header.mappingWithSlideOffset)
+            withUnsafeBytes(of: &slideMapping) {
+                data.replaceSubrange(slideMappingOffset..<(slideMappingOffset + $0.count), with: $0)
+            }
             if index == 0 {
                 for subIndex in 1...2 {
                     var entry = dyld_subcache_entry()
@@ -39,6 +58,13 @@ final class FullDyldCacheLocateValueTests: XCTestCase {
             try data.write(to: path)
         }
         try body(FullDyldCache(url: url), directory)
+    }
+
+    func testExpectedCacheFileSizeUsesEachFileHeader() throws {
+        try withCache { full, _ in
+            XCTAssertEqual(full.expectedCacheFileSize, 0x4000)
+            XCTAssertEqual(full.allCaches.map(\.expectedCacheFileSize), [0x4000, 0x5000, 0x6000])
+        }
     }
 
     func testReceiverFirstAndEachRemainingCacheOnceWithoutReopeningFiles() throws {

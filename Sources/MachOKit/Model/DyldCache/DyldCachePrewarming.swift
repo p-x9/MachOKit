@@ -42,9 +42,9 @@ extension DyldCachePrewarming {
         in cache: Cache
     ) -> DataSequence<DyldCachePrewarmingEntry>? {
         let offset = offset + layoutOffset(of: \.entries)
-        let sharedRegionStart = cache.mainCacheHeader.sharedRegionStart
+        guard let baseAddress = cache.mainCacheUnslidLoadAddress else { return nil }
         guard let resolvedOffset = cache.fileOffset(
-            of: sharedRegionStart + numericCast(offset)
+            of: baseAddress + numericCast(offset)
         ) else {
             return nil
         }

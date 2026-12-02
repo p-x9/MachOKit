@@ -22,6 +22,25 @@ public struct ExportTrieNodeContent: Sendable {
     public var functionVariantTableIndex: UInt?
 
     public var symbolOffset: UInt?
+
+    /// Creates export trie content. Omitted fields remain absent.
+    public init(
+        flags: ExportSymbolFlags? = nil,
+        ordinal: UInt? = nil,
+        importedName: String? = nil,
+        stub: UInt? = nil,
+        resolver: UInt? = nil,
+        functionVariantTableIndex: UInt? = nil,
+        symbolOffset: UInt? = nil
+    ) {
+        self.flags = flags
+        self.ordinal = ordinal
+        self.importedName = importedName
+        self.stub = stub
+        self.resolver = resolver
+        self.functionVariantTableIndex = functionVariantTableIndex
+        self.symbolOffset = symbolOffset
+    }
 }
 
 // https://opensource.apple.com/source/dyld/dyld-132.13/launch-cache/MachOTrie.hpp
@@ -29,63 +48,58 @@ public struct ExportTrieNodeContent: Sendable {
 extension ExportTrieNodeContent: TrieNodeContent {
     public static func read(
         basePointer: UnsafePointer<UInt8>,
-        trieSize _: Int,
+        maxOffset: Int,
         nextOffset: inout Int
     ) -> ExportTrieNodeContent? {
         var content: Self = .init()
 
-        let (flagsRaw, ulebOffset) = basePointer
-            .advanced(by: nextOffset)
-            .readULEB128()
-        nextOffset += ulebOffset
+        guard let flagsRaw = basePointer.readULEB128(at: &nextOffset, maxOffset: maxOffset) else {
+            return nil
+        }
 
-        let flags = ExportSymbolFlags(rawValue: ExportSymbolFlags.RawValue(flagsRaw))
+        guard let flagsRaw = ExportSymbolFlags.RawValue(exactly: flagsRaw) else {
+            return nil
+        }
+        let flags = ExportSymbolFlags(rawValue: flagsRaw)
         content.flags = flags
 
         if flags.contains(.reexport) {
-            let (value, ulebOffset) = basePointer
-                .advanced(by: nextOffset)
-                .readULEB128()
-            nextOffset += ulebOffset
+            guard let value = basePointer.readULEB128(at: &nextOffset, maxOffset: maxOffset) else {
+                return nil
+            }
 
             content.ordinal = value
 
-            let (string, stringOffset) = basePointer
-                .advanced(by: nextOffset)
-                .readString()
-            nextOffset += stringOffset
+            guard let string = basePointer.readString(at: &nextOffset, maxOffset: maxOffset) else {
+                return nil
+            }
 
             content.importedName = string
         } else if flags.contains(.stub_and_resolver) {
-            let (stub, ulebOffset) = basePointer
-                .advanced(by: nextOffset)
-                .readULEB128()
-            nextOffset += ulebOffset
+            guard let stub = basePointer.readULEB128(at: &nextOffset, maxOffset: maxOffset) else {
+                return nil
+            }
 
-            let (resolver, ulebOffset2) = basePointer
-                .advanced(by: nextOffset)
-                .readULEB128()
-            nextOffset += ulebOffset2
+            guard let resolver = basePointer.readULEB128(at: &nextOffset, maxOffset: maxOffset) else {
+                return nil
+            }
 
             content.stub = stub
             content.resolver = resolver
         } else if flags.contains(.function_variant) {
-            let (symbolOffset, ulebOffset) = basePointer
-                .advanced(by: nextOffset)
-                .readULEB128()
-            nextOffset += ulebOffset
-            let (functionVariantTableIndex, ulebOffset2) = basePointer
-                .advanced(by: nextOffset)
-                .readULEB128()
-            nextOffset += ulebOffset2
+            guard let symbolOffset = basePointer.readULEB128(at: &nextOffset, maxOffset: maxOffset) else {
+                return nil
+            }
+            guard let functionVariantTableIndex = basePointer.readULEB128(at: &nextOffset, maxOffset: maxOffset) else {
+                return nil
+            }
 
             content.symbolOffset = symbolOffset
             content.functionVariantTableIndex = functionVariantTableIndex
         } else {
-            let (value, ulebOffset) = basePointer
-                .advanced(by: nextOffset)
-                .readULEB128()
-            nextOffset += ulebOffset
+            guard let value = basePointer.readULEB128(at: &nextOffset, maxOffset: maxOffset) else {
+                return nil
+            }
 
             content.symbolOffset = value
         }
