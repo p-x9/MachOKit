@@ -198,12 +198,129 @@ final class OldObjCHashTableTests: XCTestCase {
             }
         }
     }
+
+    /// Caches built by dyld-433 and earlier have no `sharedRegionStart` in the header,
+    /// so file-backed reads resolve the main cache base from the first mapping.
+    func testLegacyFileBackedCache() throws {
+        let selectors = SyntheticTable(version: 15, keys: ["alloc", "init"], values: .none)
+        let classes = SyntheticTable(
+            version: 15,
+            keys: ["NSObject", "NSString"],
+            values: .classes([
+                "NSObject": [.init(clsOffset: 0x200, hiOffset: 0x40)],
+                "NSString": [
+                    .init(clsOffset: 0x300, hiOffset: 0x50),
+                    .init(clsOffset: 0x380, hiOffset: 0x60)
+                ]
+            ])
+        )
+        let protocols2 = SyntheticTable(
+            version: 15,
+            keys: ["NSCopying"],
+            values: .classes(["NSCopying": [.init(clsOffset: 0x280, hiOffset: 0x40)]])
+        )
+
+        let optOffset = 0x1000
+        let selectorsOffset = 0x2000
+        let classesOffset = 0x3000
+        let protocols2Offset = 0x4000
+
+        var opt = objc_opt_t_15()
+        opt.version = 15
+        opt.selopt_offset = Int32(selectorsOffset - optOffset)
+        opt.clsopt_offset = Int32(classesOffset - optOffset)
+        opt.protocolopt2_offset = Int32(protocols2Offset - optOffset)
+        let optimization = OldObjCOptimization15(layout: opt, offset: optOffset)
+
+        try SyntheticCache.withLegacyCacheFile(
+            baseAddress: 0x1800_0000,
+            contents: [
+                (optOffset, withUnsafeBytes(of: opt) { Array($0) }),
+                (selectorsOffset, selectors.bytes),
+                (classesOffset, classes.bytes),
+                (protocols2Offset, protocols2.bytes)
+            ]
+        ) { url in
+            let cache = try DyldCache(url: url)
+            XCTAssertFalse(cache.mainCacheHeader.hasProperty(\.sharedRegionStart))
+
+            let selectorTable = try XCTUnwrap(optimization.selectorHashTable(in: cache))
+            let alloc = try XCTUnwrap(selectorTable.selector(named: "alloc", in: cache))
+            XCTAssertEqual(alloc.offset, selectorsOffset + selectors.stringOffsets["alloc"]!)
+            XCTAssertEqual(Set(try XCTUnwrap(selectorTable.selectors(in: cache)).map(\.name)), ["alloc", "init"])
+
+            let classTable = try XCTUnwrap(optimization.classHashTable(in: cache))
+            let string = try XCTUnwrap(classTable.entry(named: "NSString", in: cache))
+            XCTAssertEqual(string.objects.map(\.offset), [classesOffset + 0x300, classesOffset + 0x380])
+            XCTAssertEqual(classTable.duplicateCount(in: cache), 2)
+
+            XCTAssertNil(optimization.protocolHashTable(in: cache))
+            let protocolTable = try XCTUnwrap(optimization.protocolHashTable2(in: cache))
+            XCTAssertEqual(
+                protocolTable.entry(named: "NSCopying", in: cache)?.objects.map(\.offset),
+                [protocols2Offset + 0x280]
+            )
+
+            let fullCache = try FullDyldCache(url: url)
+            XCTAssertEqual(
+                optimization.selectorHashTable(in: fullCache)?.selector(named: "init", in: fullCache)?.offset,
+                selectorsOffset + selectors.stringOffsets["init"]!
+            )
+            XCTAssertEqual(
+                optimization.classHashTable(in: fullCache)?.entry(named: "NSObject", in: fullCache)?.objects.map(\.offset),
+                [classesOffset + 0x200]
+            )
+        }
+    }
 }
 
 // MARK: - Synthetic cache
 
 /// Places contents in memory after a minimal dyld cache header.
 private enum SyntheticCache {
+
+    /// Writes a single-file cache whose header ends after `imagesTextCount` like dyld-433,
+    /// so it has no `sharedRegionStart`. The only mapping starts at `baseAddress` and file offset 0.
+    static func withLegacyCacheFile(
+        baseAddress: UInt64,
+        contents: [(offset: Int, bytes: [UInt8])],
+        _ body: (URL) throws -> Void
+    ) throws {
+        let mappingOffset = MemoryLayout<dyld_cache_header>.offset(of: \.imagesTextCount)!
+            + MemoryLayout<UInt64>.size
+        let size = max(0x1000, contents.map { $0.offset + $0.bytes.count }.max() ?? 0)
+        var data = Data(repeating: 0, count: size)
+
+        var header = dyld_cache_header()
+        withUnsafeMutableBytes(of: &header.magic) { magic in
+            magic.copyBytes(from: Array("dyld_v1   arm64".utf8))
+        }
+        header.mappingOffset = UInt32(mappingOffset)
+        header.mappingCount = 1
+        withUnsafeBytes(of: header) { bytes in
+            data.replaceSubrange(0 ..< mappingOffset, with: bytes.prefix(mappingOffset))
+        }
+
+        var mapping = dyld_cache_mapping_info()
+        mapping.address = baseAddress
+        mapping.size = UInt64(size)
+        withUnsafeBytes(of: mapping) { bytes in
+            data.replaceSubrange(mappingOffset ..< mappingOffset + bytes.count, with: bytes)
+        }
+
+        for (offset, bytes) in contents {
+            data.replaceSubrange(offset ..< offset + bytes.count, with: bytes)
+        }
+
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let url = directory.appendingPathComponent("dyld_shared_cache_arm64")
+        try data.write(to: url)
+        try body(url)
+    }
+
     static func withLoadedCache(
         contents: [(offset: Int, bytes: [UInt8])],
         _ body: (DyldCacheLoaded) throws -> Void
