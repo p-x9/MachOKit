@@ -118,9 +118,6 @@ extension _DyldCacheFileRepresentable {
 
         let slideInfo: DyldCacheSlideInfo?
         if version == .none {
-            // Legacy slide info applies only to DATA. The other mappings are
-            // exposed for inspection but have no rebase information.
-            guard header.hasProperty(\.mappingWithSlideOffset) else { return nil }
             slideInfo = nil
         } else {
             guard let info = mapping._slideInfo(version: version, in: self) else { return nil }
