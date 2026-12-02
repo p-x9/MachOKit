@@ -106,50 +106,64 @@ extension _DyldCacheFileRepresentable {
         at offset: UInt64,
         skipsZeroValue: Bool
     ) -> UInt64? {
-        guard let mapping = mappingAndSlideInfo(forFileOffset: offset) else {
+        guard let mapping = mappingAndSlideInfo(forFileOffset: offset) else { return nil }
+
+        let version: DyldCacheSlideInfo.Version
+        if mapping.slideInfoFileOffset == 0 {
+            version = .none
+        } else {
+            guard let storedVersion = mapping._slideInfoVersion(in: self) else { return nil }
+            version = storedVersion
+        }
+
+        let slideInfo: DyldCacheSlideInfo?
+        if version == .none {
+            slideInfo = nil
+        } else {
+            guard let info = mapping._slideInfo(version: version, in: self) else { return nil }
+            slideInfo = info
+        }
+        let bytesInMapping = mapping.size - (offset - mapping.fileOffset)
+
+        let reads64BitPointer: Bool
+        switch slideInfo {
+        case nil, .v1, .v2:
+            reads64BitPointer = cpu.is64Bit
+        case .v3, .v5:
+            reads64BitPointer = true
+        case .v4:
+            reads64BitPointer = false
+        }
+        let pointerSize = reads64BitPointer ? MemoryLayout<UInt64>.size : MemoryLayout<UInt32>.size
+        guard bytesInMapping >= UInt64(pointerSize),
+              let fileOffset = Int(exactly: offset),
+              let region = try? fileHandle.unsafeRegion(at: fileOffset),
+              region.count >= pointerSize else {
             return nil
         }
-        guard let slideInfo = mapping.slideInfo(in: self) else {
-            let version = mapping.slideInfoVersion(in: self) ?? .none
-            if version == .none {
-                if cpu.is64Bit {
-                    let value: UInt64 = fileHandle.read(offset: offset)
-                    guard !skipsZeroValue || value != 0 else { return nil }
-                    return value
-                } else {
-                    let value: UInt32 = fileHandle.read(offset: offset)
-                    guard !skipsZeroValue || value != 0 else { return nil }
-                    return numericCast(value)
-                }
-            } else {
-                return nil
-            }
-        }
+        let rawValue = reads64BitPointer
+            ? region.pointer.loadUnaligned(as: UInt64.self)
+            : UInt64(region.pointer.loadUnaligned(as: UInt32.self))
+        guard !skipsZeroValue || rawValue != 0 else { return nil }
 
         let runtimeOffset: UInt64
         let onDiskDylibChainedPointerBaseAddress: UInt64
         switch slideInfo {
-        case .v1:
-            let value: UInt32 = fileHandle.read(offset: offset)
-            guard !skipsZeroValue || value != 0 else { return nil }
-            return numericCast(value)
+        case nil, .v1:
+            return rawValue
 
         case let .v2(slideInfo):
-            let rawValue: UInt64 = fileHandle.read(offset: offset)
-            guard !skipsZeroValue || rawValue != 0 else { return nil }
-            let deltaMask: UInt64 = 0x00FFFF0000000000
-            let valueMask: UInt64 = ~deltaMask
-            runtimeOffset = rawValue & valueMask
+            runtimeOffset = rawValue & ~slideInfo.delta_mask
+            // A null pointer can still encode the delta to the next entry.
+            if runtimeOffset == 0 { return skipsZeroValue ? nil : 0 }
             onDiskDylibChainedPointerBaseAddress = slideInfo.value_add
 
         case .v3:
             guard let unslidLoadAddress = mainCacheUnslidLoadAddress else { return nil }
-            let rawValue: UInt64 = fileHandle.read(offset: offset)
-            guard !skipsZeroValue || rawValue != 0 else { return nil }
             let _fixup = DyldChainedFixupPointerInfo.ARM64E(rawValue: rawValue)
             let fixup: DyldChainedFixupPointerInfo = .arm64e(_fixup)
             let pointer: DyldChainedFixupPointer = .init(
-                offset: Int(offset),
+                offset: fileOffset,
                 fixupInfo: fixup
             )
             guard let _runtimeOffset = pointer.rebaseTargetRuntimeOffset(
@@ -160,23 +174,24 @@ extension _DyldCacheFileRepresentable {
             onDiskDylibChainedPointerBaseAddress = unslidLoadAddress
 
         case let .v4(slideInfo):
-            let rawValue: UInt32 = fileHandle.read(offset: offset)
-            guard !skipsZeroValue || rawValue != 0 else { return nil }
-            let deltaMask: UInt64 = 0x00000000C0000000
-            let valueMask: UInt64 = ~deltaMask
-            runtimeOffset = numericCast(rawValue) & valueMask
+            runtimeOffset = rawValue & ~slideInfo.delta_mask
+            if runtimeOffset == 0 { return skipsZeroValue ? nil : 0 }
+            // v4 chains can also carry small positive and negative integers.
+            // https://github.com/apple-oss-distributions/dyld/blob/4b6558a50e2ec117273396599cee84317da12375/dyld3/SharedCacheRuntime.cpp#L139-L163
+            guard runtimeOffset & 0xFFFF_8000 != 0,
+                  runtimeOffset & 0x3FFF_8000 != 0x3FFF_8000 else {
+                return nil
+            }
             onDiskDylibChainedPointerBaseAddress = slideInfo.value_add
 
         case .v5:
             guard let unslidLoadAddress = mainCacheUnslidLoadAddress else { return nil }
-            let rawValue: UInt64 = fileHandle.read(offset: offset)
-            guard !skipsZeroValue || rawValue != 0 else { return nil }
             let _fixup = DyldChainedFixupPointerInfo.ARM64ESharedCache(
                 rawValue: rawValue
             )
             let fixup: DyldChainedFixupPointerInfo = .arm64e_shared_cache(_fixup)
             let pointer: DyldChainedFixupPointer = .init(
-                offset: Int(offset),
+                offset: fileOffset,
                 fixupInfo: fixup
             )
             guard let _runtimeOffset = pointer.rebaseTargetRuntimeOffset(
@@ -187,7 +202,8 @@ extension _DyldCacheFileRepresentable {
             onDiskDylibChainedPointerBaseAddress = unslidLoadAddress
         }
 
-        return runtimeOffset + onDiskDylibChainedPointerBaseAddress
+        let (address, overflow) = runtimeOffset.addingReportingOverflow(onDiskDylibChainedPointerBaseAddress)
+        return overflow ? nil : address
     }
 }
 
