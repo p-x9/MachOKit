@@ -270,11 +270,16 @@ extension _ObjCStringHashTableGeometry {
         }
 
         // class appears in more than one header
-        let start = header.duplicateIndex
-        let count = header.duplicateCount
+        guard let range = duplicateRange(
+            start: header.duplicateIndex,
+            count: header.duplicateCount,
+            reader: reader
+        ) else {
+            return nil
+        }
         var objects: [OldObjCHashTableObject] = []
-        objects.reserveCapacity(count)
-        for i in start ..< start + count {
+        objects.reserveCapacity(range.count)
+        for i in range {
             guard let header = classHeader(
                 at: duplicateOffsetsOffset + i * MemoryLayout<ClassHeader>.size,
                 reader: reader
