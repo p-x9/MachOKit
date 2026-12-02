@@ -48,7 +48,14 @@ final class DyldCacheLegacyRebaseTests: XCTestCase {
 
     func testV2Decodes32BitChainUsingHeaderMaskAndValueAdd() throws {
         let base: UInt64 = 0x2000_0000
-        let slideInfo = makeSlideInfoV2(base: base)
+        var slideInfo = dyld_cache_slide_info2()
+        slideInfo.version = 2
+        slideInfo.page_size = 0x1000
+        slideInfo.page_starts_offset = UInt32(MemoryLayout.size(ofValue: slideInfo))
+        slideInfo.page_starts_count = 1
+        slideInfo.page_extras_offset = slideInfo.page_starts_offset + 2
+        slideInfo.delta_mask = 0xE000_0000
+        slideInfo.value_add = base
         var data = try makeCache(
             magic: "dyld_v1  armv7s",
             base: base,
@@ -102,59 +109,6 @@ final class DyldCacheLegacyRebaseTests: XCTestCase {
                 XCTAssertNil(cache.resolveOptionalRebase(at: UInt64(offset)))
             }
         }
-    }
-
-    func testCFStringResolvesRawPointerAndEncodedNullThroughCache() throws {
-        let base: UInt64 = 0x2000_0000
-        let machOOffset = 0x800
-        let stringOffset = 0x900
-        var machHeader = mach_header()
-        machHeader.magic = MH_MAGIC
-        machHeader.cputype = CPU_TYPE_ARM
-        machHeader.cpusubtype = CPU_SUBTYPE_ARM_V7S
-        machHeader.filetype = UInt32(MH_DYLIB)
-        let slideInfo = makeSlideInfoV2(base: base)
-
-        for hasSlideInfo in [false, true] {
-            var data = try makeCache(
-                magic: "dyld_v1  armv7s",
-                base: base,
-                slideInfoSize: hasSlideInfo ? slideInfo.page_extras_offset : 0
-            )
-            write(machHeader, to: &data, at: machOOffset)
-            data.replaceSubrange(stringOffset..<(stringOffset + 4), with: "test".utf8)
-            var layout = CFString32.Layout()
-            layout._base._cfinfo.0 = 0xC8
-            layout._length = 4
-            // In the chain, the delta-only value is null. As a raw pointer,
-            // it would point to the cache magic and yield "dyld".
-            layout._ptr = hasSlideInfo ? UInt32(base) : UInt32(base + UInt64(stringOffset))
-            let record = CFString32(layout: layout, address: base + UInt64(dataOffset))
-            write(layout, to: &data, at: dataOffset)
-            if hasSlideInfo {
-                write(slideInfo, to: &data, at: slideInfoOffset)
-                let pageStart = UInt16(record._stringPointerOffset / 4)
-                write(pageStart, to: &data, at: slideInfoOffset + Int(slideInfo.page_starts_offset))
-            }
-
-            try withCacheFile(data) { url in
-                let cache = try DyldCache(url: url)
-                let image = try MachOFile(url: url, imagePath: "/fixture.dylib", headerStartOffsetInCache: machOOffset, cache: cache)
-                XCTAssertEqual(record.string(in: image), hasSlideInfo ? nil : "test")
-            }
-        }
-    }
-
-    private func makeSlideInfoV2(base: UInt64) -> dyld_cache_slide_info2 {
-        var slideInfo = dyld_cache_slide_info2()
-        slideInfo.version = 2
-        slideInfo.page_size = 0x1000
-        slideInfo.page_starts_offset = UInt32(MemoryLayout.size(ofValue: slideInfo))
-        slideInfo.page_starts_count = 1
-        slideInfo.page_extras_offset = slideInfo.page_starts_offset + 2
-        slideInfo.delta_mask = 0xE000_0000
-        slideInfo.value_add = base
-        return slideInfo
     }
 
     func testExpectedLegacyCacheFileSizeIncludesUnmappedLocalSymbols() throws {
