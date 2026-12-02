@@ -28,6 +28,7 @@ final class DyldCacheLegacyRebaseTests: XCTestCase {
 
         try withCacheFile(data) { url in
             let cache = try DyldCache(url: url)
+            XCTAssertNil(cache.expectedCacheFileSize)
             let mappings = try XCTUnwrap(cache.mappingAndSlideInfos)
             XCTAssertEqual(mappings.map(\.fileOffset), [0, UInt64(dataOffset), UInt64(slideInfoOffset)])
             XCTAssertEqual(mappings.map(\.slideInfoFileOffset), [0, UInt64(slideInfoOffset), 0])
@@ -156,7 +157,30 @@ final class DyldCacheLegacyRebaseTests: XCTestCase {
         return slideInfo
     }
 
-    private func makeCache(magic: String, base: UInt64, slideInfoSize: UInt32) throws -> Data {
+    func testExpectedLegacyCacheFileSizeIncludesUnmappedLocalSymbols() throws {
+        let signatureOffset: UInt64 = 0x4000
+        let signatureSize: UInt64 = 0x200
+        let expectedSize = Int(signatureOffset + signatureSize)
+        var data = try makeCache(magic: "dyld_v1  x86_64", base: 0x7FFF_8000_0000, slideInfoSize: 0) {
+            $0.localSymbolsOffset = 0x3000
+            $0.localSymbolsSize = 0x1000
+            $0.codeSignatureOffset = signatureOffset
+            $0.codeSignatureSize = signatureSize
+        }
+        data.count = expectedSize
+
+        try withCacheFile(data) { url in
+            XCTAssertEqual(try DyldCache(url: url).expectedCacheFileSize, expectedSize)
+            XCTAssertEqual(try FullDyldCache(url: url).expectedCacheFileSize, expectedSize)
+        }
+    }
+
+    private func makeCache(
+        magic: String,
+        base: UInt64,
+        slideInfoSize: UInt32,
+        configureHeader: (inout dyld_cache_header) -> Void = { _ in }
+    ) throws -> Data {
         var header = dyld_cache_header()
         let mappingOffset = try XCTUnwrap(
             MemoryLayout<dyld_cache_header>.offset(of: \.imagesTextCount)
@@ -166,6 +190,7 @@ final class DyldCacheLegacyRebaseTests: XCTestCase {
         header.mappingCount = 3
         header.slideInfoOffsetUnused = slideInfoSize == 0 ? 0 : UInt64(slideInfoOffset)
         header.slideInfoSizeUnused = UInt64(slideInfoSize)
+        configureHeader(&header)
 
         var data = Data(repeating: 0, count: 0x3000)
         withUnsafeBytes(of: header) { bytes in
