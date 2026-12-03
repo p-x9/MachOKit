@@ -246,9 +246,7 @@ func registerRebaseBindBenchmarks() {
 
     Benchmark("MachOFile.resolveRebase") { benchmark in
         let machO = BenchmarkFixtures.machOFile()
-        let offsets = BenchmarkFixtures.chainedFixupPointers(from: machO, limit: 1_000)
-            .filter { $0.fixupInfo.rebase != nil }
-            .map { UInt64($0.offset) }
+        let offsets = chainedFixupFileOffsets(in: machO) { $0.fixupInfo.rebase != nil }
 
         benchmark.startMeasurement()
 
@@ -259,9 +257,7 @@ func registerRebaseBindBenchmarks() {
 
     Benchmark("MachOFile.resolveOptionalRebase") { benchmark in
         let machO = BenchmarkFixtures.machOFile()
-        let offsets = BenchmarkFixtures.chainedFixupPointers(from: machO, limit: 1_000)
-            .filter { $0.fixupInfo.rebase != nil }
-            .map { UInt64($0.offset) }
+        let offsets = chainedFixupFileOffsets(in: machO) { $0.fixupInfo.rebase != nil }
 
         benchmark.startMeasurement()
 
@@ -272,9 +268,7 @@ func registerRebaseBindBenchmarks() {
 
     Benchmark("MachOFile.resolveBind") { benchmark in
         let machO = BenchmarkFixtures.machOFile()
-        let offsets = BenchmarkFixtures.chainedFixupPointers(from: machO, limit: 1_000)
-            .filter { $0.fixupInfo.bind != nil }
-            .map { UInt64($0.offset) }
+        let offsets = chainedFixupFileOffsets(in: machO) { $0.fixupInfo.bind != nil }
 
         benchmark.startMeasurement()
 
@@ -282,4 +276,14 @@ func registerRebaseBindBenchmarks() {
             blackHole(machO.resolveBind(at: offset))
         }
     }
+}
+
+private func chainedFixupFileOffsets(
+    in machO: MachOFile,
+    matching predicate: (DyldChainedFixupPointer) -> Bool
+) -> [UInt64] {
+    guard let baseAddress = machO.preferredLoadAddress else { return [] }
+    return BenchmarkFixtures.chainedFixupPointers(from: machO, limit: 1_000)
+        .filter(predicate)
+        .compactMap { machO.fileOffset(of: baseAddress + UInt64($0.offset)) }
 }
