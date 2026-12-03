@@ -906,77 +906,54 @@ extension MachOFile {
 
 extension MachOFile {
     // https://github.com/apple-oss-distributions/dyld/blob/d552c40cd1de105f0ec95008e0e0c0972de43456/common/MetadataVisitor.cpp#L262
-    public func resolveRebase(at offset: UInt64) -> UInt64? {
+    /// Resolves a chained rebase at a file offset relative to the Mach-O header.
+    /// Returns the target's VM offset. For images in a dyld cache, the offset is
+    /// relative to the start of the file represented by ``cache``, and the result
+    /// is the target's unslid VM address.
+    public func resolveRebase(at fileOffset: UInt64) -> UInt64? {
         if isLoadedFromDyldCache,
            let cache = self.cache {
-            return cache.resolveRebase(at: offset)
+            return cache.resolveRebase(at: fileOffset)
         }
 
         guard let chainedFixup = dyldChainedFixups,
-              let pointer = chainedFixup.pointer(for: offset, in: self) else {
+              let pointer = chainedFixup.pointer(forFileOffset: fileOffset, in: self) else {
             return nil
         }
 
-        guard pointer.fixupInfo.rebase != nil,
-              let offset = pointer.rebaseTargetRuntimeOffset(for: self) else {
-            return nil
-        }
-        return offset
+        return pointer.rebaseTargetRuntimeOffset(for: self)
     }
 
-    public func resolveOptionalRebase(at offset: UInt64) -> UInt64? {
+    /// Resolves a rebase using the same offsets as ``resolveRebase(at:)``.
+    /// A zero-valued pointer slot returns `nil`.
+    public func resolveOptionalRebase(at fileOffset: UInt64) -> UInt64? {
         if isLoadedFromDyldCache,
            let cache = self.cache {
-            return cache.resolveOptionalRebase(at: offset)
+            return cache.resolveOptionalRebase(at: fileOffset)
         }
 
         guard let chainedFixup = dyldChainedFixups,
-              let pointer = chainedFixup.pointer(for: offset, in: self) else {
+              let pointer = chainedFixup.pointer(forFileOffset: fileOffset, in: self, skippingZeroValue: true) else {
             return nil
         }
-
-        guard pointer.fixupInfo.rebase != nil,
-              let offset = pointer.rebaseTargetRuntimeOffset(for: self) else {
-            return nil
-        }
-        if is64Bit {
-            let value: UInt64 = try! fileHandle.read(
-                offset: numericCast(headerStartOffset + pointer.offset)
-            )
-            if value == 0 { return nil }
-        } else {
-            let value: UInt32 = try! fileHandle.read(
-                offset: numericCast(headerStartOffset + pointer.offset)
-            )
-            if value == 0 { return nil }
-        }
-        return offset
+        return pointer.rebaseTargetRuntimeOffset(for: self)
     }
 
-
+    /// Resolves a chained bind at a file offset relative to the Mach-O header.
+    /// For images with chained binds in a dyld cache, the offset is relative
+    /// to the start of the file represented by ``cache``.
     public func resolveBind(
-        at offset: UInt64
+        at fileOffset: UInt64
     ) -> (DyldChainedImport, addend: UInt64)? {
         guard let chainedFixup = dyldChainedFixups,
-              let startsInImage = chainedFixup.startsInImage else {
+              let pointer = chainedFixup.pointer(forFileOffset: fileOffset, in: self),
+              let (ordinal, addend) = pointer.bindOrdinalAndAddend(for: self) else {
             return nil
         }
-        let startsInSegments = chainedFixup.startsInSegments(
-            of: startsInImage
-        )
 
-        for segment in startsInSegments {
-            let pointers = chainedFixup.pointers(of: segment, in: self)
-            guard let pointer = pointers.first(where: {
-                $0.offset == offset
-            }) else { continue }
-            guard pointer.fixupInfo.bind != nil,
-                  let (ordinal, addend) = pointer.bindOrdinalAndAddend(for: self) else {
-                return nil
-            }
-            return (chainedFixup.imports[ordinal], addend)
-        }
-        return nil
+        let imports = chainedFixup.imports
+        guard imports.indices.contains(ordinal) else { return nil }
+        return (imports[ordinal], addend)
     }
 }
 
