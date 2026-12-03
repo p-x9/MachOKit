@@ -51,12 +51,13 @@ extension ObjCStub {
         }
 
         let target: UInt64
-        if let rebased = machO.resolveRebase(at: relativeReferenceOffset) {
-            guard let preferredLoadAddress = machO.preferredLoadAddress,
-                  !preferredLoadAddress.addingReportingOverflow(rebased).overflow else {
+        if let rebased = machO.resolveRebase(at: relativeReferenceOffset),
+           let preferredLoadAddress = machO.preferredLoadAddress {
+            let (address, overflow) = preferredLoadAddress.addingReportingOverflow(rebased)
+            guard !overflow else {
                 return nil
             }
-            target = preferredLoadAddress + rebased
+            target = address
         } else {
             target = rawTarget
         }
