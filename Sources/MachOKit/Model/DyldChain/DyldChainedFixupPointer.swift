@@ -9,6 +9,8 @@
 import Foundation
 
 public struct DyldChainedFixupPointer: Sendable {
+    /// The fixup's location. For Mach-O chained fixups, this is a VM offset
+    /// relative to the image's preferred load address.
     public let offset: Int
     public let fixupInfo: DyldChainedFixupPointerInfo
 
