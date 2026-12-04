@@ -3,6 +3,16 @@ import XCTest
 import MachOKitC
 
 final class DyldCacheBaseAddressTests: XCTestCase {
+    func testAddressAtFileOffsetHandlesOverflow() throws {
+        let header = makeHeader(mappingOffset: MemoryLayout<dyld_cache_header>.size)
+        let data = makeCache(header: header, mappingAddress: UInt64.max - 1)
+        try withCacheFile(data) { url in
+            let cache = try DyldCache(url: url)
+            XCTAssertEqual(cache.address(of: 1), UInt64.max)
+            XCTAssertNil(cache.address(of: 2))
+        }
+    }
+
     func testLegacyCacheReadsCacheRelativeDataUsingFirstMapping() throws {
         // dyld-433's header ends after imagesTextCount. In this fixture,
         // the modern sharedRegionStart field would read the mapping's size.
