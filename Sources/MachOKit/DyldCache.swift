@@ -432,3 +432,25 @@ extension DyldCache {
         _resolveRebase(at: offset, skipsZeroValue: true)
     }
 }
+
+extension DyldCache {
+    /// Returns a slice starting at an unslid address in this cache hierarchy.
+    /// The slice is limited by `maximumLength`, the containing mapping, and the backing file.
+    internal func fileSlice(
+        atUnslidAddress address: UInt64,
+        maximumLength: UInt64
+    ) throws -> File.FileSlice? {
+        guard let located = try locateValue({ $0.mappingInfo(for: address) }) else {
+            return nil
+        }
+        let mapping = located.value
+        let file = located.cache.fileHandle
+        let displacement = address - mapping.address
+        let (offset, overflow) = mapping.fileOffset.addingReportingOverflow(displacement)
+        guard !overflow, let fileOffset = Int(exactly: offset), fileOffset < file.size else {
+            return nil
+        }
+        let length = min(maximumLength, mapping.size - displacement, UInt64(file.size - fileOffset))
+        return try file.fileSlice(offset: fileOffset, length: Int(length))
+    }
+}

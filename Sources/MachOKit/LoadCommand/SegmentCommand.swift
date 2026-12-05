@@ -21,6 +21,20 @@ public protocol SegmentCommandProtocol: LoadCommandWrapper {
     var numberOfSections: Int { get }
     var flags: SegmentCommandFlags { get }
 
+    /// The segment's unslid virtual address range, including zero-fill memory.
+    /// Returns `nil` if the range cannot be represented.
+    var virtualMemoryRange: Range<UInt64>? { get }
+
+    /// The unslid virtual address range backed by the segment's file bytes.
+    /// Excludes zero-fill memory beyond `fileSize`.
+    /// Returns `nil` if the range cannot be represented.
+    var fileBackedVirtualMemoryRange: Range<UInt64>? { get }
+
+    /// The file-offset range described by the segment's `fileoff` and `filesize`.
+    /// No enclosing fat-file slice offset or runtime slide is added.
+    /// Returns `nil` if the range cannot be represented.
+    var fileRange: Range<UInt64>? { get }
+
     func startPtr(vmaddrSlide: Int) -> UnsafeRawPointer?
     func endPtr(vmaddrSlide: Int) -> UnsafeRawPointer?
     func sections(cmdsStart: UnsafeRawPointer) -> MemorySequence<SectionType>
@@ -48,32 +62,16 @@ extension SegmentCommandProtocol {
 }
 
 extension SegmentCommandProtocol {
-    /// The segment's unslid virtual address range, including zero-fill memory.
-    /// Returns `nil` if the range cannot be represented.
     public var virtualMemoryRange: Range<UInt64>? {
-        range(start: virtualMemoryAddress, size: virtualMemorySize)
+        segmentRange(start: virtualMemoryAddress, size: virtualMemorySize)
     }
 
-    /// The unslid virtual address range backed by the segment's file bytes.
-    /// Excludes zero-fill memory beyond `fileSize`.
-    /// Returns `nil` if the range cannot be represented.
     public var fileBackedVirtualMemoryRange: Range<UInt64>? {
-        range(start: virtualMemoryAddress, size: fileSize)
+        segmentRange(start: virtualMemoryAddress, size: fileSize)
     }
 
-    /// The file-offset range described by the segment's `fileoff` and `filesize`.
-    /// No enclosing fat-file slice offset or runtime slide is added.
-    /// Returns `nil` if the range cannot be represented.
     public var fileRange: Range<UInt64>? {
-        range(start: fileOffset, size: fileSize)
-    }
-
-    private func range(start: Int, size: Int) -> Range<UInt64>? {
-        guard let start = UInt64(exactly: start),
-              let size = UInt64(exactly: size) else { return nil }
-        let (end, overflow) = start.addingReportingOverflow(size)
-        guard !overflow else { return nil }
-        return start..<end
+        segmentRange(start: fileOffset, size: fileSize)
     }
 }
 
@@ -108,6 +106,18 @@ public struct SegmentCommand: SegmentCommandProtocol {
 
     public var fileSize: Int {
         numericCast(layout.filesize)
+    }
+
+    public var virtualMemoryRange: Range<UInt64>? {
+        segmentRange(start: layout.vmaddr, size: layout.vmsize)
+    }
+
+    public var fileBackedVirtualMemoryRange: Range<UInt64>? {
+        segmentRange(start: layout.vmaddr, size: layout.filesize)
+    }
+
+    public var fileRange: Range<UInt64>? {
+        segmentRange(start: layout.fileoff, size: layout.filesize)
     }
 
     public var maxProtection: VMProtection {
@@ -160,6 +170,18 @@ public struct SegmentCommand64: SegmentCommandProtocol {
 
     public var fileSize: Int {
         numericCast(layout.filesize)
+    }
+
+    public var virtualMemoryRange: Range<UInt64>? {
+        segmentRange(start: layout.vmaddr, size: layout.vmsize)
+    }
+
+    public var fileBackedVirtualMemoryRange: Range<UInt64>? {
+        segmentRange(start: layout.vmaddr, size: layout.filesize)
+    }
+
+    public var fileRange: Range<UInt64>? {
+        segmentRange(start: layout.fileoff, size: layout.filesize)
     }
 
     public var maxProtection: VMProtection {
@@ -371,4 +393,11 @@ extension SegmentCommand64 {
             sections: sections
         )
     }
+}
+
+private func segmentRange<Word: BinaryInteger>(start: Word, size: Word) -> Range<UInt64>? {
+    guard let start = UInt64(exactly: start),
+          let size = UInt64(exactly: size) else { return nil }
+    let (end, overflow) = start.addingReportingOverflow(size)
+    return overflow ? nil : start..<end
 }

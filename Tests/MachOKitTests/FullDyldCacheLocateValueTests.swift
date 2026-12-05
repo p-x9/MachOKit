@@ -1,8 +1,12 @@
 import XCTest
+import FileIO
 @_spi(Support) @testable import MachOKit
 import MachOKitC
 
 final class FullDyldCacheLocateValueTests: XCTestCase {
+    private let cacheBase: UInt64 = 0x180000000
+    private let cacheSpacing: UInt64 = 0x4000
+
     private func withCache(_ body: (FullDyldCache, URL) throws -> Void) throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -15,10 +19,11 @@ final class FullDyldCacheLocateValueTests: XCTestCase {
                 for (i, byte) in "dyld_v1  arm64e".utf8.enumerated() { bytes[i] = byte }
             }
             header.mappingOffset = 0x238
+            header.mappingCount = 1
             header.cputype = CPU_TYPE_ARM64
             header.cpusubtype = CPU_SUBTYPE_ARM64E
+            header.sharedRegionStart = cacheBase
             header.uuid = uuids[index].uuid
-            header.mappingCount = 1
             header.mappingWithSlideOffset = 0x258
             header.mappingWithSlideCount = 1
             header.codeSignatureOffset = UInt64(0x3000 + index * 0x1000)
@@ -30,14 +35,18 @@ final class FullDyldCacheLocateValueTests: XCTestCase {
             var data = Data(repeating: 0, count: Int(header.codeSignatureOffset + header.codeSignatureSize))
             withUnsafeBytes(of: &header) { data.replaceSubrange(0..<$0.count, with: $0) }
             var mapping = dyld_cache_mapping_info()
-            mapping.address = 0x1800_0000 + UInt64(index * 0x10000)
-            mapping.size = header.codeSignatureOffset
+            mapping.address = cacheBase + UInt64(index) * cacheSpacing
+            mapping.fileOffset = 0x1000
+            mapping.size = 0x10
             let mappingOffset = Int(header.mappingOffset)
             withUnsafeBytes(of: &mapping) {
-                data.replaceSubrange(mappingOffset..<(mappingOffset + $0.count), with: $0)
+                data.replaceSubrange(mappingOffset ..< mappingOffset + $0.count, with: $0)
             }
+            data[0x100E] = UInt8(index)
+            data[0x100F] = 0xAA
             var slideMapping = dyld_cache_mapping_and_slide_info()
             slideMapping.address = mapping.address
+            slideMapping.fileOffset = mapping.fileOffset
             slideMapping.size = mapping.size
             let slideMappingOffset = Int(header.mappingWithSlideOffset)
             withUnsafeBytes(of: &slideMapping) {
@@ -58,6 +67,16 @@ final class FullDyldCacheLocateValueTests: XCTestCase {
             try data.write(to: path)
         }
         try body(FullDyldCache(url: url), directory)
+    }
+
+    func testFileSliceUsesTheMappedSubcacheAndStopsAtTheMappingEnd() throws {
+        try withCache { full, _ in
+            let receiver = full.subCaches[0]
+            let address = cacheBase + 2 * cacheSpacing + 0xE
+            let slice = try XCTUnwrap(receiver.fileSlice(atUnslidAddress: address, maximumLength: 8))
+            XCTAssertEqual(try slice.readAllData(), Data([2, 0xAA]))
+            XCTAssertEqual(try receiver.fileSlice(atUnslidAddress: address, maximumLength: 1)?.size, 1)
+        }
     }
 
     func testExpectedCacheFileSizeUsesEachFileHeader() throws {

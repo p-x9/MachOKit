@@ -190,7 +190,8 @@ extension DyldCacheRepresentable {
         guard let mapping = mappingInfo(forFileOffset: fileOffset) else {
             return nil
         }
-        return fileOffset - mapping.fileOffset + mapping.address
+        let (address, overflow) = mapping.address.addingReportingOverflow(fileOffset - mapping.fileOffset)
+        return overflow ? nil : address
     }
 
     public func mappingInfo(for address: UInt64) -> DyldCacheMappingInfo? {

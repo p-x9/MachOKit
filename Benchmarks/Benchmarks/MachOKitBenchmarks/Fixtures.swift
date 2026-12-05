@@ -59,7 +59,7 @@ enum BenchmarkFixtures {
         guard !rebases.isEmpty else {
             benchmark.error(
                 """
-                Mach-O benchmark fixture has no classic dyld rebase opcodes: \(machO.url.path).
+                Mach-O benchmark fixture has no classic dyld rebase opcodes: \(machO.url?.path ?? machO.imagePath).
                 Set MACHOKIT_BENCH_MACHO to a thin Mach-O with LC_DYLD_INFO_ONLY rebase data.
                 """
             )
@@ -73,7 +73,7 @@ enum BenchmarkFixtures {
         guard !bindings.isEmpty else {
             benchmark.error(
                 """
-                Mach-O benchmark fixture has no classic dyld bind opcodes: \(machO.url.path).
+                Mach-O benchmark fixture has no classic dyld bind opcodes: \(machO.url?.path ?? machO.imagePath).
                 Set MACHOKIT_BENCH_MACHO to a thin Mach-O with LC_DYLD_INFO_ONLY bind data.
                 """
             )
