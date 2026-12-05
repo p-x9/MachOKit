@@ -9,6 +9,8 @@ final class DyldChainedMultiStartTests: XCTestCase {
     func testMultipleChainsKeepTheirPageOffsets() throws {
         try checkFixture(fixture()) { fixups, segment, machO in
             XCTAssertEqual(fixups.pages(of: segment).map(\.offset), [0x8002, 0x20])
+            XCTAssertNil(machO.preferredLoadAddress)
+            XCTAssertEqual(fixups.pointer(forUnslidAddress: 0x1010, in: machO)?.offset, 0x1010)
             let pointers = fixups.pointers(of: segment, in: machO)
             XCTAssertEqual(pointers.map(\.offset), [0x1010, 0x1020, 0x1040, 0x2020])
             XCTAssertEqual(pointers.compactMap { $0.fixupInfo.rebase?.target }, [0x1100, 0x1200, 0x1300, 0x1400])
