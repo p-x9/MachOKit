@@ -110,10 +110,10 @@ public protocol DyldCacheRepresentable {
     /// - Returns: prebuiltLoaderSet
     func prebuiltLoaderSet(for programOffset: ProgramOffset) -> PrebuiltLoaderSet?
 
-    /// Expected file size of this cache
+    /// Expected file size of the file described by ``header``.
     ///
-    /// mapping information is used in the calculation.
-    /// Does not include subcache size.
+    /// Uses the end of the code signature, when its offset and size are both
+    /// recorded. For ``FullDyldCache``, this is the size of the main cache file.
     var expectedCacheFileSize: Int? { get }
 
     /// Convert vmaddr to file offset
@@ -167,10 +167,14 @@ extension DyldCacheRepresentable {
 
 extension DyldCacheRepresentable {
     public var expectedCacheFileSize: Int? {
-        guard let map = mappingAndSlideInfos?.max(
-            by: { lhs, rhs in lhs.fileOffset < rhs.fileOffset }
-        ) else { return nil }
-        return numericCast(map.fileOffset + map.size + header.codeSignatureSize)
+        let header = self.header
+        guard header.hasProperty(\.codeSignatureSize),
+              header.codeSignatureOffset > 0,
+              header.codeSignatureSize > 0 else {
+            return nil
+        }
+        let (end, overflow) = header.codeSignatureOffset.addingReportingOverflow(header.codeSignatureSize)
+        return overflow ? nil : Int(exactly: end)
     }
 }
 

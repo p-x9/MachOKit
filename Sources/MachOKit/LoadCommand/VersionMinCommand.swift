@@ -30,6 +30,6 @@ extension VersionMinCommand {
     }
 
     public var sdk: Version {
-        .init(layout.version)
+        .init(layout.sdk)
     }
 }
