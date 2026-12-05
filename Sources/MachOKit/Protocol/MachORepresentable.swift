@@ -56,7 +56,7 @@ public protocol MachORepresentable {
 
     /// The preferred unslid virtual address at which the Mach-O header is loaded.
     ///
-    /// This is normally the virtual memory address of the `__TEXT` segment.
+    /// This is the virtual memory address of the `__TEXT` segment, or `nil` if that segment is absent.
     var preferredLoadAddress: UInt64? { get }
 
     /// List of sections in all segments
