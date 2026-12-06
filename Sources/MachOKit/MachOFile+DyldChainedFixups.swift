@@ -152,14 +152,19 @@ extension MachOFile.DyldChainedFixups {
         in machO: MachOFile,
         skippingZeroValue: Bool
     ) -> DyldChainedFixupPointer? {
-        pointer(
+        guard let fixup = pointer(
             in: machO,
             skippingZeroValue: skippingZeroValue,
             segmentOffset: { command in
                 guard let range = command.fileBackedVirtualMemoryRange, range.contains(address) else { return nil }
                 return address - range.lowerBound
             }
-        )
+        ) else { return nil }
+
+        if let baseAddress = machO.preferredLoadAddress {
+            guard address >= baseAddress, address - baseAddress == fixup.offset else { return nil }
+        }
+        return fixup
     }
 
     private func pointer(

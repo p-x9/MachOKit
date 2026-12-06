@@ -29,6 +29,12 @@ final class DyldChainedFixupOffsetTests: XCTestCase {
         XCTAssertEqual(objcStub.selector(in: machO), "selector")
     }
 
+    func testUnslidAddressRejectsInconsistentSegmentOffset() throws {
+        let machO = try MachOFile(data: fixture(segmentOffset: 0x5000), headerStartOffset: headerOffset)
+        let fixups = try XCTUnwrap(machO.dyldChainedFixups)
+        XCTAssertNil(fixups.pointer(forUnslidAddress: 0x100003010, in: machO))
+    }
+
     func testCacheBindUsesTheOwningFileOffset() throws {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try fixture(inCache: true).write(to: url)
@@ -40,7 +46,7 @@ final class DyldChainedFixupOffsetTests: XCTestCase {
         XCTAssertNil(fixups.pointer(for: 0x3020, in: image)) // Slot exists on disk, just outside the mapping.
     }
 
-    private func fixture(inCache: Bool = false) -> Data {
+    private func fixture(inCache: Bool = false, segmentOffset: UInt64 = 0x3000) -> Data {
         let baseVMAddress: UInt64 = 0x100000000
         // Load command file offsets use the Mach-O header or the cache file as their origin.
         let fileOrigin = inCache ? 0 : headerOffset
@@ -122,7 +128,7 @@ final class DyldChainedFixupOffsetTests: XCTestCase {
         starts.size = 26
         starts.page_size = 0x1000
         starts.pointer_format = UInt16(DYLD_CHAINED_PTR_64_OFFSET)
-        starts.segment_offset = 0x3000
+        starts.segment_offset = segmentOffset
         starts.page_count = 2
         starts.page_start = 0x10
         store(starts, at: payloadOffset + 44)
