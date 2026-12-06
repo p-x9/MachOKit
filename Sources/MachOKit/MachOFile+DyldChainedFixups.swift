@@ -152,8 +152,19 @@ extension MachOFile.DyldChainedFixups {
         in machO: MachOFile,
         skippingZeroValue: Bool
     ) -> DyldChainedFixupPointer? {
-        guard let baseAddress = machO.preferredLoadAddress, address >= baseAddress else { return nil }
-        return pointer(for: address - baseAddress, in: machO, skippingZeroValue: skippingZeroValue)
+        guard let fixup = pointer(
+            in: machO,
+            skippingZeroValue: skippingZeroValue,
+            segmentOffset: { command in
+                guard let range = command.fileBackedVirtualMemoryRange, range.contains(address) else { return nil }
+                return address - range.lowerBound
+            }
+        ) else { return nil }
+
+        if let baseAddress = machO.preferredLoadAddress {
+            guard address >= baseAddress, address - baseAddress == fixup.offset else { return nil }
+        }
+        return fixup
     }
 
     private func pointer(
@@ -191,15 +202,30 @@ extension MachOFile.DyldChainedFixups {
             return pointer(forUnslidAddress: address, in: machO, skippingZeroValue: skippingZeroValue)
         }
 
+        return pointer(
+            in: machO,
+            skippingZeroValue: skippingZeroValue,
+            segmentOffset: { command in
+                guard let range = command.fileRange, range.contains(fileOffset) else { return nil }
+                return fileOffset - range.lowerBound
+            }
+        )
+    }
+
+    private func pointer(
+        in machO: MachOFile,
+        skippingZeroValue: Bool,
+        segmentOffset: (any SegmentCommandProtocol) -> UInt64?
+    ) -> DyldChainedFixupPointer? {
         let starts = startsInSegments(of: startsInImage)
         guard !starts.isEmpty else { return nil }
         for (index, command) in machO.segments.enumerated() {
-            guard let range = command.fileRange, range.contains(fileOffset),
+            guard let offset = segmentOffset(command),
                   let segment = starts.first(where: { $0.segmentIndex == index && $0.page_count > 0 }) else {
                 continue
             }
             return pointer(
-                forSegmentOffset: fileOffset - range.lowerBound,
+                forSegmentOffset: offset,
                 in: segment,
                 command: command,
                 machO: machO,
