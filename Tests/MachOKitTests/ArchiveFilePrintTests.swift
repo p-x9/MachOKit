@@ -17,15 +17,12 @@ final class ArchiveFileTests: XCTestCase {
     var archive: ArchiveFile!
 
     override func setUp() async throws {
-        let developerDirectoryURL = try developerDirectoryURL()
-        let url = developerDirectoryURL
-            .appendingPathComponent("Toolchains/XcodeDefault.xctoolchain/usr/lib/clang/17/lib/darwin/libclang_rt.osx.a")
+        let url = try runtimeArchiveURL()
         let file = try MachOKit.loadFromFile(url: url)
         switch file {
         case let .fat(fat):
             self.fat = fat
-            let archives = try fat.archiveFiles()
-            self.archive = archives[0]
+            self.archive = try XCTUnwrap(fat.archiveFiles().first)
         case .machO:
             XCTFail("Expected archive or fat archive file")
             return
@@ -98,22 +95,24 @@ extension ArchiveFileTests {
 }
 
 extension ArchiveFileTests {
-    private func developerDirectoryURL() throws -> URL {
+    private func runtimeArchiveURL() throws -> URL {
         let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/xcode-select")
-        process.arguments = ["-p"]
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/xcrun")
+        process.arguments = ["--sdk", "macosx", "clang", "--print-file-name=libclang_rt.osx.a"]
 
         let pipe = Pipe()
         process.standardOutput = pipe
 
         try process.run()
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
         process.waitUntilExit()
 
-        let data = pipe.fileHandleForReading.readDataToEndOfFile()
-        if var path = String(data: data, encoding: .utf8) {
-            path.removeLast()
-            return URL(fileURLWithPath: path)
+        let path = String(decoding: data, as: UTF8.self).trimmingCharacters(in: .newlines)
+        guard process.terminationStatus == 0,
+              path.hasPrefix("/"),
+              FileManager.default.isReadableFile(atPath: path) else {
+            throw XCTSkip("The active macOS toolchain does not provide a readable libclang_rt.osx.a")
         }
-        fatalError("Failed to read Xcode install path")
+        return URL(fileURLWithPath: path)
     }
 }
