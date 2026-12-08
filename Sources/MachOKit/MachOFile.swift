@@ -276,6 +276,36 @@ extension MachOFile {
 }
 
 extension MachOFile {
+    public var segments: [any SegmentCommandProtocol] {
+        if is64Bit {
+            return Array(loadCommands.infos(.segment64, as: SegmentCommand64.self))
+        }
+        return Array(loadCommands.infos(.segment, as: SegmentCommand.self))
+    }
+
+    public var segments64: AnySequence<SegmentCommand64> {
+        AnySequence(loadCommands.infos(.segment64, as: SegmentCommand64.self))
+    }
+
+    public var segments32: AnySequence<SegmentCommand> {
+        AnySequence(loadCommands.infos(.segment, as: SegmentCommand.self))
+    }
+
+    public var preferredLoadAddress: UInt64? {
+        let loadCommands = self.loadCommands
+        if let text = loadCommands.infos(.segment64, as: SegmentCommand64.self)
+            .first(where: { $0.segname == SEG_TEXT }) {
+            return text.vmaddr
+        }
+        if let text = loadCommands.infos(.segment, as: SegmentCommand.self)
+            .first(where: { $0.segname == SEG_TEXT }) {
+            return numericCast(text.vmaddr)
+        }
+        return nil
+    }
+}
+
+extension MachOFile {
     public var sections64: [Section64] {
         segments64.map {
             $0.sections(in: self)
