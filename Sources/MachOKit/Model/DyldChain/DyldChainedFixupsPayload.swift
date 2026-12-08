@@ -54,6 +54,16 @@ extension DyldChainedFixupsPayload {
             .map { .init(offset: isSwapped ? $1.byteSwapped : $1, index: $0) }
     }
 
+    /// Reads only the `page_start` entry at `index`, without reading the others.
+    func page(at index: Int, of segment: DyldChainedStartsInSegment) -> DyldChainedPage? {
+        guard index >= 0, index < Int(segment.page_count),
+              let range = pageStartRange(of: segment),
+              let raw = read(UInt16.self, at: range.lowerBound + index * 2) else {
+            return nil
+        }
+        return .init(offset: isSwapped ? raw.byteSwapped : raw, index: index)
+    }
+
     func chainStarts(for page: DyldChainedPage, in segment: DyldChainedStartsInSegment) -> [Int] {
         guard !page.isNone else { return [] }
         guard page.isMulti else {
