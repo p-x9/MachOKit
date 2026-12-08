@@ -165,7 +165,9 @@ extension DyldChainedFixupPointer {
                 targetSegOffset = rebase.layout.targetSegOffset
                 targetSegIndex = rebase.layout.targetSegIndex
             }
-            let segment = machO.segments[numericCast(targetSegIndex)]
+            guard let segment = machO.segments.element(at: numericCast(targetSegIndex)) else {
+                return nil
+            }
             return numericCast(segment.virtualMemoryAddress) - preferedLoadAddress + numericCast(targetSegOffset)
         default:
             return nil
