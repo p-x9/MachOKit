@@ -32,6 +32,8 @@ public class MachOFile: MachORepresentable {
     private var _fullCache: FullDyldCache?
     private var _cache: DyldCache?
 
+    private var _loadCommands: LoadCommands?
+
     /// A Boolean value that indicates whether the byte is swapped or not.
     ///
     /// True if the endianness of the currently running CPU is different from the endianness of the target MachO file.
@@ -56,16 +58,19 @@ public class MachOFile: MachORepresentable {
     }
 
     public var loadCommands: LoadCommands {
+        if let _loadCommands { return _loadCommands }
         let data = try! fileHandle.readData(
             offset: cmdsStartOffset,
             length: numericCast(header.sizeofcmds)
         )
 
-        return .init(
+        let loadCommands = LoadCommands(
             data: data,
             numberOfCommands: numericCast(header.ncmds),
             isSwapped: isSwapped
         )
+        _loadCommands = loadCommands
+        return loadCommands
     }
 
     public convenience init(
