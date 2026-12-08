@@ -33,6 +33,8 @@ public class MachOFile: MachORepresentable {
     private var _cache: DyldCache?
 
     private var _loadCommands: LoadCommands?
+    private var _segments64: [SegmentCommand64]?
+    private var _segments32: [SegmentCommand]?
 
     /// A Boolean value that indicates whether the byte is swapped or not.
     ///
@@ -71,6 +73,34 @@ public class MachOFile: MachORepresentable {
         )
         _loadCommands = loadCommands
         return loadCommands
+    }
+
+    public var segments: [any SegmentCommandProtocol] {
+        is64Bit ? cachedSegments64 : cachedSegments32
+    }
+
+    public var segments64: AnySequence<SegmentCommand64> {
+        AnySequence(cachedSegments64)
+    }
+
+    public var segments32: AnySequence<SegmentCommand> {
+        AnySequence(cachedSegments32)
+    }
+
+    /// 64-bit segment load commands, decoded on first access and kept.
+    private var cachedSegments64: [SegmentCommand64] {
+        if let _segments64 { return _segments64 }
+        let segments64 = Array(loadCommands.infos(of: LoadCommand.segment64))
+        _segments64 = segments64
+        return segments64
+    }
+
+    /// 32-bit segment load commands, decoded on first access and kept.
+    private var cachedSegments32: [SegmentCommand] {
+        if let _segments32 { return _segments32 }
+        let segments32 = Array(loadCommands.infos(of: LoadCommand.segment))
+        _segments32 = segments32
+        return segments32
     }
 
     public convenience init(
@@ -984,9 +1014,9 @@ extension MachOFile {
             return cache.fileOffset(of: vmaddr)
         }
         if is64Bit {
-            return _fileOffset(of: vmaddr, in: segments64)
+            return _fileOffset(of: vmaddr, in: cachedSegments64)
         } else {
-            return _fileOffset(of: vmaddr, in: segments32)
+            return _fileOffset(of: vmaddr, in: cachedSegments32)
         }
     }
 
