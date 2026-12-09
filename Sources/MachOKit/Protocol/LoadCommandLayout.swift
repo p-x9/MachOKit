@@ -236,13 +236,7 @@ extension aot_metadata_command: LoadCommandLayout {
 
 extension dylib_use_command: LoadCommandLayout {
     public static func swap(_ layout: inout Self) {
-        layout.cmd = layout.cmd.byteSwapped
-        layout.cmdsize = layout.cmdsize.byteSwapped
-        layout.nameoff = layout.nameoff.byteSwapped
-        layout.marker = layout.marker.byteSwapped
-        layout.current_version = layout.current_version.byteSwapped
-        layout.compat_version = layout.compat_version.byteSwapped
-        layout.flags = layout.flags.byteSwapped
+        swap_dylib_use_command(&layout, NXHostByteOrder())
     }
 }
 
