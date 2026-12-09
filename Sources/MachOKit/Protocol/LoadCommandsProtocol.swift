@@ -8,7 +8,43 @@
 
 import Foundation
 
-public protocol LoadCommandsProtocol: Sequence<LoadCommand> {}
+public protocol LoadCommandsProtocol: Sequence<LoadCommand> {
+    /// Returns the first load command of `type` that satisfies `predicate`,
+    /// decoded as `T`.
+    ///
+    /// `T` must be the payload type of `type`
+    /// (for example `.segment64` and ``SegmentCommand64``).
+    /// Otherwise the result is `nil`.
+    ///
+    /// The default implementation decodes every load command in order.
+    /// Conforming types can provide a faster lookup.
+    func _firstInfo<T: LoadCommandWrapper>(
+        _ type: LoadCommandType,
+        as: T.Type,
+        where predicate: (T) -> Bool
+    ) -> T?
+}
+
+extension LoadCommandsProtocol {
+    public func _firstInfo<T: LoadCommandWrapper>(
+        _ type: LoadCommandType,
+        as: T.Type,
+        where predicate: (T) -> Bool
+    ) -> T? {
+        for command in self where command.type == type {
+            guard let info = command.info as? T else { continue }
+            if predicate(info) { return info }
+        }
+        return nil
+    }
+
+    func _firstInfo<T: LoadCommandWrapper>(
+        _ type: LoadCommandType,
+        as: T.Type
+    ) -> T? {
+        _firstInfo(type, as: T.self, where: { _ in true })
+    }
+}
 
 extension LoadCommandsProtocol {
     public func of(_ type: LoadCommandType) -> AnySequence<LoadCommand> {
@@ -41,49 +77,71 @@ extension LoadCommandsProtocol {
 
 extension LoadCommandsProtocol {
     var text: SegmentCommand? {
-        infos(of: LoadCommand.segment)
-            .first {
-                 $0.segname == SEG_TEXT
-            }
+        _firstInfo(.segment, as: SegmentCommand.self) {
+            $0.segname == SEG_TEXT
+        }
     }
 
     var text64: SegmentCommand64? {
-        infos(of: LoadCommand.segment64)
-            .first {
-                $0.segname == SEG_TEXT
-            }
+        _firstInfo(.segment64, as: SegmentCommand64.self) {
+            $0.segname == SEG_TEXT
+        }
+    }
+
+    var linkedit: SegmentCommand? {
+        _firstInfo(.segment, as: SegmentCommand.self) {
+            $0.segname == SEG_LINKEDIT
+        }
+    }
+
+    var linkedit64: SegmentCommand64? {
+        _firstInfo(.segment64, as: SegmentCommand64.self) {
+            $0.segname == SEG_LINKEDIT
+        }
     }
 
     var symtab: LoadCommandInfo<symtab_command>? {
-        info(of: LoadCommand.symtab)
+        _firstInfo(.symtab, as: LoadCommandInfo<symtab_command>.self)
     }
 
     var dysymtab: LoadCommandInfo<dysymtab_command>? {
-        info(of: LoadCommand.dysymtab)
+        _firstInfo(.dysymtab, as: LoadCommandInfo<dysymtab_command>.self)
     }
 
     var functionStarts: LoadCommandInfo<linkedit_data_command>? {
-        info(of: LoadCommand.functionStarts)
+        _firstInfo(.functionStarts, as: LoadCommandInfo<linkedit_data_command>.self)
     }
 
     var dataInCode: LoadCommandInfo<linkedit_data_command>? {
-        info(of: LoadCommand.dataInCode)
+        _firstInfo(.dataInCode, as: LoadCommandInfo<linkedit_data_command>.self)
+    }
+
+    var dyldChainedFixups: LoadCommandInfo<linkedit_data_command>? {
+        _firstInfo(.dyldChainedFixups, as: LoadCommandInfo<linkedit_data_command>.self)
     }
 
     var idDylib: DylibCommand? {
-        info(of: LoadCommand.idDylib)
+        _firstInfo(.idDylib, as: DylibCommand.self)
     }
 
     var encryptionInfo: EncryptionInfoCommand? {
-        info(of: LoadCommand.encryptionInfo)
+        _firstInfo(.encryptionInfo, as: EncryptionInfoCommand.self)
     }
 
     var encryptionInfo64: EncryptionInfoCommand64? {
-        info(of: LoadCommand.encryptionInfo64)
+        _firstInfo(.encryptionInfo64, as: EncryptionInfoCommand64.self)
     }
 
     var codeSignature: LoadCommandInfo<linkedit_data_command>? {
-        info(of: LoadCommand.codeSignature)
+        _firstInfo(.codeSignature, as: LoadCommandInfo<linkedit_data_command>.self)
+    }
+
+    var buildVersion: BuildVersionCommand? {
+        _firstInfo(.buildVersion, as: BuildVersionCommand.self)
+    }
+
+    func versionMin(_ type: LoadCommandType) -> VersionMinCommand? {
+        _firstInfo(type, as: VersionMinCommand.self)
     }
 
     var lazyLoadDylibInfos: AnySequence<LoadCommandInfo<linkedit_data_command>> {
