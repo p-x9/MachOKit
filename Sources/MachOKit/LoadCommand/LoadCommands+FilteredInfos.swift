@@ -42,6 +42,28 @@ struct _LoadCommandCursor {
     }
 }
 
+/// Reads the command at `pointer` as `T` without decoding it as ``LoadCommand``.
+///
+/// Byte-swapped commands still go through ``LoadCommand/swapped()``.
+/// `LoadCommandInfo<Layout>` conforms with `Layout` generic, so its
+/// `swap()` witness is the unimplemented default, not the layout-specific
+/// one. Called from generic code, `swap()` would trap.
+@inline(__always)
+private func _uncheckedInfo<T: LoadCommandWrapper>(
+    _ pointer: UnsafePointer<load_command>,
+    offset: Int,
+    isSwapped: Bool
+) -> T? {
+    if isSwapped {
+        return LoadCommand.convert(pointer, offset: offset)?.swapped().info as? T
+    }
+    assert(
+        LoadCommand.convert(pointer, offset: offset)?.info is T,
+        "\(T.self) is not the payload type of load command \(pointer.pointee.cmd)"
+    )
+    return T(UnsafeRawPointer(pointer).autoBoundPointee(), offset: offset)
+}
+
 extension MachOFile.LoadCommands {
     /// Load commands of `type`, decoded as `T`, in order.
     ///
@@ -100,6 +122,62 @@ extension MachOImage.LoadCommands {
                 if let info = command.info as? T { return info }
             }
             return nil
+        }
+    }
+}
+
+extension MachOFile.LoadCommands {
+    /// Load commands of `type` as `T`, in order, without decoding them as
+    /// ``LoadCommand``.
+    ///
+    /// - Important: `T` must be the payload type of `type`. This is checked
+    ///   only by an assertion in debug builds.
+    func _uncheckedInfos<T: LoadCommandWrapper>(
+        _ type: LoadCommandType,
+        as _: T.Type
+    ) -> some Sequence<T> {
+        let (data, numberOfCommands, isSwapped) = (data, numberOfCommands, isSwapped)
+        let commandTypeRaw = type.rawValue
+        return sequence(state: _LoadCommandCursor()) { cursor -> T? in
+            data.withUnsafeBytes { buffer -> T? in
+                guard let base = buffer.baseAddress,
+                      let (pointer, offset) = cursor.next(
+                        matching: commandTypeRaw, in: base, size: buffer.count,
+                        numberOfCommands: numberOfCommands, isSwapped: isSwapped
+                      ) else {
+                    return nil
+                }
+                // Commands of one type share a layout size and come in order,
+                // so once one does not fit, none of the rest do.
+                guard MemoryLayout<T.Layout>.size <= buffer.count - offset else {
+                    return nil
+                }
+                return _uncheckedInfo(pointer, offset: offset, isSwapped: isSwapped)
+            }
+        }
+    }
+}
+
+extension MachOImage.LoadCommands {
+    /// Load commands of `type` as `T`, in order, without decoding them as
+    /// ``LoadCommand``.
+    ///
+    /// - Important: `T` must be the payload type of `type`. This is checked
+    ///   only by an assertion in debug builds.
+    func _uncheckedInfos<T: LoadCommandWrapper>(
+        _ type: LoadCommandType,
+        as _: T.Type
+    ) -> some Sequence<T> {
+        let (start, numberOfCommands) = (start, numberOfCommands)
+        let commandTypeRaw = type.rawValue
+        return sequence(state: _LoadCommandCursor()) { cursor -> T? in
+            guard let (pointer, offset) = cursor.next(
+                matching: commandTypeRaw, in: start, size: .max,
+                numberOfCommands: numberOfCommands, isSwapped: false
+            ) else {
+                return nil
+            }
+            return _uncheckedInfo(pointer, offset: offset, isSwapped: false)
         }
     }
 }

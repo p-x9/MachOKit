@@ -11,6 +11,11 @@ import Foundation
 public protocol LoadCommandWrapper: LayoutWrapper, Sendable {
     var offset: Int { get }
 
+    /// Creates a command wrapper from its C layout.
+    /// - Parameter offset: Byte offset from the start of the load-command region,
+    ///   immediately after the Mach-O header.
+    init(_ layout: Layout, offset: Int)
+
     mutating func swap()
 }
 
