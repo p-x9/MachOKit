@@ -188,6 +188,58 @@ extension TrieNodeBoundsTests {
         XCTAssertEqual(tree.exportedSymbols.map(\.name), ["a"])
     }
 
+    func testTrieTreeVisitsNodeBehindItsParent() {
+        // offset 0: root, children: "a" -> 9
+        // offset 5: "ab", regular export at 0x10
+        // offset 9: "a", children: "b" -> 5 (lower offset, but not a cycle)
+        let bytes: [UInt8] = [
+            0x00, 0x01, 0x61, 0x00, 0x09,
+            0x02, 0x00, 0x10, 0x00,
+            0x00, 0x01, 0x62, 0x00, 0x05
+        ]
+        let tree = DataTrieTree<ExportTrieNodeContent>(data: Data(bytes))
+        XCTAssertEqual(tree.entries.map(\.offset), [0, 9, 5])
+        XCTAssertEqual(tree.exportedSymbols.map(\.name), ["ab"])
+        XCTAssertEqual(tree._search(by: "ab")?.offset, 5)
+    }
+
+    func testTrieTreeStopsAtCycleInDeepPath() {
+        // Chain of nodes with a single child "a", node `i` at offset `8 * i`.
+        // The last node points back into the chain and to the root, deeper
+        // than the walk's linear path search.
+        let depth = 100
+        func uleb4(_ value: UInt32) -> [UInt8] {
+            [
+                UInt8(value & 0x7F) | 0x80,
+                UInt8((value >> 7) & 0x7F) | 0x80,
+                UInt8((value >> 14) & 0x7F) | 0x80,
+                UInt8((value >> 21) & 0x7F)
+            ]
+        }
+        var bytes: [UInt8] = []
+        for i in 0..<depth {
+            bytes += [0x00, 0x01, 0x61, 0x00] + uleb4(UInt32(8 * (i + 1)))
+        }
+        // last node: "z" -> node 40, "y" -> root, "x" -> terminal after it
+        let terminalOffset = UInt32(8 * depth + 20)
+        bytes += [0x00, 0x03]
+        bytes += [0x7A, 0x00] + uleb4(8 * 40)
+        bytes += [0x79, 0x00] + uleb4(0)
+        bytes += [0x78, 0x00] + uleb4(terminalOffset)
+        XCTAssertEqual(bytes.count, Int(terminalOffset))
+        bytes += [0x02, 0x00, 0x10, 0x00]
+
+        let tree = DataTrieTree<ExportTrieNodeContent>(data: Data(bytes))
+        XCTAssertEqual(
+            tree.entries.map(\.offset),
+            (0...depth).map { 8 * $0 } + [Int(terminalOffset)]
+        )
+        XCTAssertEqual(
+            tree.exportedSymbols.map(\.name),
+            [String(repeating: "a", count: depth) + "x"]
+        )
+    }
+
     func testTrieTreeHandlesDeepChain() {
         // Each node has a single child "a" with a 4-byte padded ULEB128 offset,
         // so node `i` lives at offset `8 * i`. The last node is a terminal.
