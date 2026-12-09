@@ -43,25 +43,19 @@ struct _LoadCommandCursor {
 }
 
 /// Reads the command at `pointer` as `T` without decoding it as ``LoadCommand``.
-///
-/// Byte-swapped commands still go through ``LoadCommand/swapped()``.
-/// `LoadCommandInfo<Layout>` conforms with `Layout` generic, so its
-/// `swap()` witness is the unimplemented default, not the layout-specific
-/// one. Called from generic code, `swap()` would trap.
 @inline(__always)
 private func _uncheckedInfo<T: LoadCommandWrapper>(
     _ pointer: UnsafePointer<load_command>,
     offset: Int,
     isSwapped: Bool
-) -> T? {
-    if isSwapped {
-        return LoadCommand.convert(pointer, offset: offset)?.swapped().info as? T
-    }
+) -> T {
     assert(
         LoadCommand.convert(pointer, offset: offset)?.info is T,
         "\(T.self) is not the payload type of load command \(pointer.pointee.cmd)"
     )
-    return T(UnsafeRawPointer(pointer).autoBoundPointee(), offset: offset)
+    var info = T(UnsafeRawPointer(pointer).autoBoundPointee(), offset: offset)
+    if isSwapped { info.swap() }
+    return info
 }
 
 extension MachOFile.LoadCommands {
