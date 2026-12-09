@@ -240,7 +240,7 @@ extension MachOFile.DyldChainedFixups {
         if machO.is64Bit {
             return pointer(
                 at: location,
-                in: loadCommands.infos(.segment64, as: SegmentCommand64.self),
+                in: loadCommands._uncheckedInfos(.segment64, as: SegmentCommand64.self),
                 starts: starts,
                 machO: machO,
                 skippingZeroValue: skippingZeroValue
@@ -248,7 +248,7 @@ extension MachOFile.DyldChainedFixups {
         }
         return pointer(
             at: location,
-            in: loadCommands.infos(.segment, as: SegmentCommand.self),
+            in: loadCommands._uncheckedInfos(.segment, as: SegmentCommand.self),
             starts: starts,
             machO: machO,
             skippingZeroValue: skippingZeroValue
