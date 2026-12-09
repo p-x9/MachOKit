@@ -54,20 +54,6 @@ extension LoadCommandsProtocol {
             }
     }
 
-    var linkedit: SegmentCommand? {
-        infos(of: LoadCommand.segment)
-            .first {
-                $0.segname == SEG_LINKEDIT
-            }
-    }
-
-    var linkedit64: SegmentCommand64? {
-        infos(of: LoadCommand.segment64)
-            .first {
-                $0.segname == SEG_LINKEDIT
-            }
-    }
-
     var symtab: LoadCommandInfo<symtab_command>? {
         info(of: LoadCommand.symtab)
     }
@@ -82,10 +68,6 @@ extension LoadCommandsProtocol {
 
     var dataInCode: LoadCommandInfo<linkedit_data_command>? {
         info(of: LoadCommand.dataInCode)
-    }
-
-    var dyldChainedFixups: LoadCommandInfo<linkedit_data_command>? {
-        info(of: LoadCommand.dyldChainedFixups)
     }
 
     var idDylib: DylibCommand? {
