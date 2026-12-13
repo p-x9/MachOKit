@@ -168,6 +168,10 @@ public protocol MachORepresentable {
     /// Local relocation records from `LC_DYSYMTAB` (`locreloff` and `nlocrel`).
     var localRelocations: Relocations? { get }
 
+    /// Classic rebase locations from local relocations and local indirect pointers.
+    /// Independent of the opcode-based ``rebases``. Invalid records are skipped.
+    var classicRebases: [Rebase] { get }
+
     /// Sequence of classic binding symbols
     ///
     /// It is retrieved from ``externalRelocations`` and ``indirectSymbols``.

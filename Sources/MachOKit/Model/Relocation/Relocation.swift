@@ -31,14 +31,15 @@ public struct Relocation: Sendable {
             )
             return .scattered(info)
         } else {
-            let info: RelocationInfo = withUnsafePointer(
-                to: &buffer, {
-                    let ptr = UnsafeRawPointer($0)
-                    return ptr.autoBoundPointee()
-                }
-            )
-            return .general(info)
+            return .general(generalInfo)
         }
+    }
+}
+
+extension Relocation {
+    // In 64-bit kernel filesets the high bit can be the sign of r_address.
+    internal var generalInfo: RelocationInfo {
+        withUnsafeBytes(of: _data) { $0.load(as: RelocationInfo.self) }
     }
 }
 

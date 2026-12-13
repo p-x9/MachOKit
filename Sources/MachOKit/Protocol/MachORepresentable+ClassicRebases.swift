@@ -1,0 +1,105 @@
+import Foundation
+
+extension MachORepresentable {
+    // https://github.com/apple-oss-distributions/dyld/blob/fd8d0c4d52320ebf64db34f3cb280310d905c5ae/common/MachOAnalyzer.cpp#L1033-L1145
+    public var classicRebases: [Rebase] {
+        guard let command = loadCommands.dysymtab,
+              header.fileType != .object else {
+            return []
+        }
+        let segments = self.segments.prefix { $0.segmentName != SEG_LINKEDIT }
+        let cpu = header.cpuType
+        let relocSize: RelocationLength = is64Bit ? .quad : .long
+        let pointerSize: UInt64 = is64Bit ? 8 : 4
+
+        // https://github.com/apple-oss-distributions/dyld/blob/fd8d0c4d52320ebf64db34f3cb280310d905c5ae/common/MachOFile.cpp#L374-L381
+        let isStaticExecutable = header.fileType == .execute &&
+            !loadCommands.contains { $0.type == .loadDylinker }
+        let signedOffsets = isStaticExecutable || header.fileType == .fileset
+        // https://github.com/apple-oss-distributions/dyld/blob/fd8d0c4d52320ebf64db34f3cb280310d905c5ae/common/MachOFile.cpp#L1451-L1458
+        let usesClassicRelocationsInKernelCollection = cpu == .x86_64 && signedOffsets
+
+        var result: [Rebase] = []
+
+        // https://github.com/apple-oss-distributions/dyld/blob/fd8d0c4d52320ebf64db34f3cb280310d905c5ae/common/MachOAnalyzer.cpp#L745-L748
+        func appendRebase(at address: UInt64, fromRelocation: Bool) {
+            for (index, segment) in segments.enumerated() {
+                guard let range = segment.virtualMemoryRange, range.contains(address),
+                      pointerSize <= range.upperBound - address,
+                      let offset = UInt(exactly: address - range.lowerBound) else { continue }
+                let text = fromRelocation && cpu == .i386 && segment.initialProtection.contains(.execute)
+                result.append(.init(
+                    type: text ? .text_absolute32 : .pointer,
+                    segmentIndex: index,
+                    segmentOffset: offset
+                ))
+                return
+            }
+        }
+
+        if command.nlocrel > 0,
+           let base = localRelocBaseAddress(in: segments),
+           let localRelocations {
+            var relocs: [RelocationInfo] = []
+            relocs.reserveCapacity(localRelocations.count)
+            for relocation in localRelocations {
+                guard is64Bit || !relocation.isScattered else { continue }
+                let info = relocation.generalInfo
+                // dyld checks r_length and r_type here, regardless of r_extern and r_pcrel.
+                // https://github.com/apple-oss-distributions/dyld/blob/fd8d0c4d52320ebf64db34f3cb280310d905c5ae/common/MachOAnalyzer.cpp#L1043-L1059
+                guard info.layout.r_type == 0,
+                      info.length == relocSize ||
+                        (usesClassicRelocationsInKernelCollection && relocSize == .quad && info.length == .long)
+                else { continue }
+                relocs.append(info)
+            }
+
+            // https://github.com/apple-oss-distributions/dyld/blob/fd8d0c4d52320ebf64db34f3cb280310d905c5ae/common/MachOAnalyzer.cpp#L5141-L5151
+            relocs.sort { $0.layout.r_address < $1.layout.r_address }
+            for info in relocs {
+                let address: UInt64
+                if signedOffsets && info.layout.r_address < 0 {
+                    let magnitude = UInt64(info.layout.r_address.magnitude)
+                    guard base >= magnitude else { continue }
+                    address = base - magnitude
+                } else {
+                    let (value, overflow) = base.addingReportingOverflow(UInt64(UInt32(bitPattern: info.layout.r_address)))
+                    guard !overflow else { continue }
+                    address = value
+                }
+                appendRebase(at: address, fromRelocation: true)
+            }
+        }
+
+        guard command.nindirectsyms > 0,
+              let indirectSymbols else {
+            return result
+        }
+        for section in sections {
+            guard section.flags.type == .non_lazy_symbol_pointers || section.flags.type == .lazy_symbol_pointers,
+                  let start = section.indirectSymbolIndex, start <= indirectSymbols.count,
+                  let count = section.numberOfIndirectSymbols, count <= indirectSymbols.count - start else { continue }
+            let address = (section as? Section64)?.layout.addr ?? UInt64(section.address)
+            let first = indirectSymbols.index(indirectSymbols.startIndex, offsetBy: start)
+            for (slot, symbol) in indirectSymbols[first...].prefix(count).enumerated() {
+                guard symbol.isLocal, !symbol.isAbsolute else { continue }
+                let (location, overflow) = address.addingReportingOverflow(UInt64(slot) * pointerSize)
+                guard !overflow else { continue }
+                appendRebase(at: location, fromRelocation: false)
+            }
+        }
+        return result
+    }
+
+    private func localRelocBaseAddress(
+        in segments: ArraySlice<any SegmentCommandProtocol>
+    ) -> UInt64? {
+        if header.cpuType == .x86_64, header.fileType != .kextBundle,
+           let writable = segments.first(where: { $0.initialProtection.contains(.write) }),
+           let base = writable.virtualMemoryRange?.lowerBound {
+            return base
+        }
+        // Resolve __TEXT by name instead of assuming its position in the segment list.
+        return preferredLoadAddress
+    }
+}
