@@ -25,6 +25,15 @@ final class ClassicBindingTests: XCTestCase {
         XCTAssertEqual(machO.classicLazyBindingSymbols?.map(\.address), [0x1_0000_1005])
     }
 
+    func testLocalRelocationsAtKernelAddresses() throws {
+        let data = fixture(
+            flags: UInt32(S_NON_LAZY_SYMBOL_POINTERS),
+            localCount: 2,
+            baseAddress: 0xffffff80_00200000
+        )
+        XCTAssertEqual(try MachOFile(data: data).localRelocations?.count, 2)
+    }
+
     func testSwappedLocalRelocations() throws {
         var header = mach_header()
         header.magic = UInt32(MH_CIGAM)
@@ -78,7 +87,8 @@ final class ClassicBindingTests: XCTestCase {
 
     private func fixture(
         flags: UInt32,
-        localCount: UInt32 = 0
+        localCount: UInt32 = 0,
+        baseAddress: UInt64 = 0x1_0000_0000
     ) -> Data {
         var data = Data(count: 0x3000)
         func store<T>(_ value: T, at offset: Int) {
@@ -107,7 +117,7 @@ final class ClassicBindingTests: XCTestCase {
             segment.cmd = UInt32(LC_SEGMENT_64)
             segment.cmdsize = UInt32(segmentSize + (index == 1 ? sectionSize : 0))
             withUnsafeMutableBytes(of: &segment.segname) { $0.copyBytes(from: name.utf8) }
-            segment.vmaddr = 0x1_0000_0000 + UInt64(index * 0x1000)
+            segment.vmaddr = baseAddress + UInt64(index * 0x1000)
             segment.vmsize = 0x1000
             segment.fileoff = UInt64(index * 0x1000)
             segment.filesize = 0x1000

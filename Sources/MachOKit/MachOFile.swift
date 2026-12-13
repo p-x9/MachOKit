@@ -844,8 +844,10 @@ extension MachOFile {
             return nil
         }
 
-        let maxFileOffsetToCheck = text.fileOffset + linkedit.virtualMemoryAddress - text.virtualMemoryAddress
-        let isWithinFileRange: Bool = fileHandle.size >= maxFileOffsetToCheck
+        // Only cache images need the VM distance. Kernel filesets can have
+        // preferred addresses that do not fit in a signed Int.
+        let needsSeparateCache = isLoadedFromDyldCache &&
+            fileHandle.size < text.fileOffset + linkedit.virtualMemoryAddress - text.virtualMemoryAddress
 
         // 1) text.vmaddr < linkedit.vmaddr
         // 2) fileoff_diff <= vmaddr_diff
@@ -856,7 +858,7 @@ extension MachOFile {
 
         // The linkeditdata in iOS is stored together in a separate, independent cache.
         // (.0x.linkeditdata)
-        if isLoadedFromDyldCache && !isWithinFileRange {
+        if needsSeparateCache {
             let offset = offset - numericCast(linkedit.fileOffset)
             guard let fullCache = self.fullCache,
                   let fileOffset = fullCache.fileOffset(
