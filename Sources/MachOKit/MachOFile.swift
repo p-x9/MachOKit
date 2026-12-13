@@ -597,24 +597,31 @@ extension MachOFile {
 
 extension MachOFile {
     public var externalRelocations: DataSequence<Relocation>? {
-        guard let dysymtab = loadCommands.dysymtab else {
-            return nil
-        }
+        guard let dysymtab = loadCommands.dysymtab else { return nil }
+        return relocations(offset: dysymtab.extreloff, count: dysymtab.nextrel)
+    }
 
-        let offset: UInt64 = numericCast(dysymtab.extreloff)
-        let numberOfElements: Int = numericCast(dysymtab.nextrel)
+    public var localRelocations: DataSequence<Relocation>? {
+        guard let dysymtab = loadCommands.dysymtab else { return nil }
+        return relocations(offset: dysymtab.locreloff, count: dysymtab.nlocrel)
+    }
 
-        guard var data = _readLinkEditData(
-            offset: numericCast(offset),
-            length: MemoryLayout<UInt64>.size * numberOfElements
-        ) else { return nil }
+    private func relocations(offset: UInt32, count: UInt32) -> DataSequence<Relocation>? {
+        guard let offset = Int(exactly: offset),
+              let numberOfElements = Int(exactly: count) else { return nil }
+        let (length, overflow) = numberOfElements.multipliedReportingOverflow(
+            by: MemoryLayout<Relocation>.stride
+        )
+        guard !overflow,
+              var data = _readLinkEditData(offset: offset, length: length),
+              data.count == length else { return nil }
 
         if isSwapped {
             data.withUnsafeMutableBytes {
                 guard let baseAddress = $0.baseAddress else { return }
                 let ptr = baseAddress
                     .assumingMemoryBound(to: relocation_info.self)
-                swap_relocation_info(ptr, dysymtab.nextrel, NXHostByteOrder())
+                swap_relocation_info(ptr, count, NXHostByteOrder())
             }
         }
 

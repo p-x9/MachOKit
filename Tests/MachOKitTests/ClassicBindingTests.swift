@@ -25,7 +25,61 @@ final class ClassicBindingTests: XCTestCase {
         XCTAssertEqual(machO.classicLazyBindingSymbols?.map(\.address), [0x1_0000_1005])
     }
 
-    private func fixture(flags: UInt32) -> Data {
+    func testSwappedLocalRelocations() throws {
+        var header = mach_header()
+        header.magic = UInt32(MH_CIGAM)
+        header.filetype = UInt32(MH_OBJECT).byteSwapped
+        header.ncmds = UInt32(1).byteSwapped
+        header.sizeofcmds = UInt32(MemoryLayout<dysymtab_command>.size).byteSwapped
+
+        var command = dysymtab_command()
+        command.cmd = UInt32(LC_DYSYMTAB).byteSwapped
+        command.cmdsize = header.sizeofcmds
+        command.locreloff = UInt32(MemoryLayout.size(ofValue: header) + MemoryLayout.size(ofValue: command)).byteSwapped
+        command.nlocrel = UInt32(1).byteSwapped
+
+        var data = withUnsafeBytes(of: header) { Data($0) }
+        withUnsafeBytes(of: command) { data.append(contentsOf: $0) }
+        data.append(contentsOf: [0, 0, 0, 0x10, 0, 0, 0, 0])
+        XCTAssertEqual(try MachOFile(data: data).localRelocations?.first?._data, 0x10)
+    }
+
+    func testLocalRelocations() throws {
+        func check<M: MachORepresentable>(_ machO: M) {
+            let local: M.Relocations? = machO.localRelocations
+            let external: M.Relocations? = machO.externalRelocations
+            XCTAssertEqual(local?.map(\._data), [0x06000001_00000010, 0x06000001_00000018])
+            XCTAssertEqual(external?.map(\._data), [0x0e000000_00000020])
+        }
+        let data = fixture(flags: UInt32(S_NON_LAZY_SYMBOL_POINTERS), localCount: 2)
+        check(try MachOFile(data: data))
+        data.withUnsafeBytes { bytes in
+            check(MachOImage(ptr: bytes.baseAddress!.assumingMemoryBound(to: mach_header.self)))
+        }
+    }
+
+    func testEmptyImageRelocations() {
+        let data = fixture(flags: UInt32(S_NON_LAZY_SYMBOL_POINTERS))
+        data.withUnsafeBytes { bytes in
+            let image = MachOImage(ptr: bytes.baseAddress!.assumingMemoryBound(to: mach_header.self))
+            XCTAssertEqual(image.externalRelocations?.count, 0)
+            XCTAssertEqual(image.localRelocations?.count, 0)
+        }
+    }
+
+    func testLocalRelocationsOutsideLinkEdit() throws {
+        let data = fixture(flags: UInt32(S_NON_LAZY_SYMBOL_POINTERS), localCount: 3)
+        XCTAssertNil(try MachOFile(data: data).localRelocations)
+        data.withUnsafeBytes { bytes in
+            let image = MachOImage(ptr: bytes.baseAddress!.assumingMemoryBound(to: mach_header.self))
+            XCTAssertNil(image.localRelocations)
+        }
+    }
+
+    private func fixture(
+        flags: UInt32,
+        localCount: UInt32 = 0
+    ) -> Data {
         var data = Data(count: 0x3000)
         func store<T>(_ value: T, at offset: Int) {
             withUnsafeBytes(of: value) {
@@ -93,6 +147,15 @@ final class ClassicBindingTests: XCTestCase {
         dysymtab.nundefsym = 1
         dysymtab.indirectsymoff = 0x2040
         dysymtab.nindirectsyms = 2
+        if localCount > 0 {
+            dysymtab.locreloff = 0x2ff0
+            dysymtab.nlocrel = localCount
+            dysymtab.extreloff = 0x2fe8
+            dysymtab.nextrel = 1
+            store(UInt64(0x0e000000_00000020), at: 0x2fe8)
+            store(UInt64(0x06000001_00000010), at: 0x2ff0)
+            store(UInt64(0x06000001_00000018), at: 0x2ff8)
+        }
         store(dysymtab, at: commandOffset + symbolCommandSize)
 
         var symbol = nlist_64()

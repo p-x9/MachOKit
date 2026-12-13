@@ -699,22 +699,12 @@ extension MachOImage {
 extension MachOImage {
     public var externalRelocations: MemorySequence<Relocation>? {
         guard let dysymtab = loadCommands.dysymtab else { return nil }
+        return linkEditSequence(offset: dysymtab.extreloff, count: dysymtab.nextrel)
+    }
 
-        let linkedit: (any SegmentCommandProtocol)? = loadCommands.linkedit64 ?? loadCommands.linkedit
-
-        guard let linkedit,
-              let vmaddrSlide,
-              let start = linkedit.startPtr(vmaddrSlide: vmaddrSlide) else {
-            return nil
-        }
-
-        return .init(
-            basePointer: start
-                .advanced(by: -linkedit.fileOffset)
-                .advanced(by: numericCast(dysymtab.extreloff))
-                .assumingMemoryBound(to: Relocation.self),
-            numberOfElements: numericCast(dysymtab.nextrel)
-        )
+    public var localRelocations: MemorySequence<Relocation>? {
+        guard let dysymtab = loadCommands.dysymtab else { return nil }
+        return linkEditSequence(offset: dysymtab.locreloff, count: dysymtab.nlocrel)
     }
 
     public var classicBindingSymbols: [ClassicBindingSymbol]? {
@@ -819,6 +809,36 @@ extension MachOImage {
         let (_, pointerEndOverflow) = start.addingReportingOverflow(length)
         guard !startOverflow, !pointerEndOverflow else { return nil }
         return UnsafeRawPointer(bitPattern: start)
+    }
+
+    /// Reads a fixed-size table using the file offset and entry count from a load command.
+    private func linkEditSequence<Element>(offset: UInt32, count: UInt32) -> MemorySequence<Element>? {
+        // An empty table may have offset zero, outside __LINKEDIT.
+        if count == 0 {
+            let linkedit: (any SegmentCommandProtocol)? = loadCommands.linkedit64 ?? loadCommands.linkedit
+            guard let vmaddrSlide, let start = linkedit?.startPtr(vmaddrSlide: vmaddrSlide) else {
+                return nil
+            }
+            return .init(
+                basePointer: start.assumingMemoryBound(to: Element.self),
+                numberOfElements: 0
+            )
+        }
+
+        guard let offset = Int(exactly: offset),
+              let count = Int(exactly: count) else { return nil }
+        let (length, overflow) = count.multipliedReportingOverflow(
+            by: MemoryLayout<Element>.stride
+        )
+        guard !overflow,
+              let start = _ptrForLinkEditData(fileOffset: offset, length: length),
+              Int(bitPattern: start).isMultiple(of: MemoryLayout<Element>.alignment) else {
+            return nil
+        }
+        return .init(
+            basePointer: start.assumingMemoryBound(to: Element.self),
+            numberOfElements: count
+        )
     }
 }
 
