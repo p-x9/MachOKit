@@ -62,7 +62,7 @@ final class ClassicBindingTests: XCTestCase {
         // X86_64_RELOC_UNSIGNED, r_length 3: the slot holds the addend.
         XCTAssertEqual(try binds(record: 0x0e000000_00000020, slot: 0x10), [0x10, 0])
         // r_length 2 reads only the low 32 bits.
-        XCTAssertEqual(try binds(record: 0x0a000000_00000020, slot: 0x1_00000010), [0x10, 0])
+        XCTAssertEqual(try binds(record: 0x0c000000_00000020, slot: 0x1_00000010), [0x10, 0])
         // X86_64_RELOC_BRANCH: no addend in the slot.
         XCTAssertEqual(try binds(record: 0x2e000000_00000020, slot: 0x10), [0, 0])
     }
@@ -101,8 +101,9 @@ final class ClassicBindingTests: XCTestCase {
 
     func testClassicBindsAtKernelAddresses() throws {
         let base: UInt64 = 0xffffff80_00200000
-        // Covers the external relocation base and indirect slots. External relocation
-        // records are left out: their addends go through `fileOffset(of:)`, which still
+        // Covers indirect slots, and checks that computing the external relocation base
+        // no longer traps. The base itself is not asserted: external relocation records
+        // are left out because their addends go through `fileOffset(of:)`, which still
         // reads `SegmentCommandProtocol.virtualMemoryAddress` as `Int`.
         let pointers = fixture(flags: UInt32(S_NON_LAZY_SYMBOL_POINTERS), baseAddress: base)
         XCTAssertEqual(try MachOFile(data: pointers).classicBindingSymbols?.map(\.address), [UInt(base + 0x1008)])
