@@ -893,12 +893,10 @@ extension MachORepresentable where IndirectSymbols.Index == Int {
             let type = section.flags.type
             let attributes = section.flags.attributes
             if type == .lazy_symbol_pointers {
-                guard let indirectSymbolIndex = section.indirectSymbolIndex,
-                      let count = section.numberOfIndirectSymbols else {
+                guard let range = _indirectSymbolRange(of: section, in: indirectSymbols) else {
                     continue
                 }
-
-                let indirectSymbols = indirectSymbols[indirectSymbolIndex ..< indirectSymbolIndex + count]
+                let indirectSymbols = indirectSymbols[range]
                 for (i, indirectSymbol) in indirectSymbols.enumerated() {
                     guard let index = indirectSymbol.index,
                           0 <= index && index < symbols.count else {
@@ -919,12 +917,13 @@ extension MachORepresentable where IndirectSymbols.Index == Int {
                 }
             } else if type == .symbol_stubs,
                       attributes.contains(.self_modifying_code) {
-                guard let indirectSymbolIndex = section.indirectSymbolIndex,
-                      let count = section.numberOfIndirectSymbols,
-                      section.size / 5 == count /* reserved2 = 5 */ else {
+                // https://github.com/apple-oss-distributions/dyld/blob/fd8d0c4d52320ebf64db34f3cb280310d905c5ae/common/MachOAnalyzer.cpp#L1203
+                guard header.cpuType == .i386,
+                      section.stubSize == 5,
+                      let range = _indirectSymbolRange(of: section, in: indirectSymbols) else {
                     continue
                 }
-                let indirectSymbols = indirectSymbols[indirectSymbolIndex ..< indirectSymbolIndex + count]
+                let indirectSymbols = indirectSymbols[range]
                 for (i, indirectSymbol) in indirectSymbols.enumerated() {
                     guard let index = indirectSymbol.index,
                           0 <= index && index < symbols.count else {
@@ -991,10 +990,21 @@ extension MachORepresentable where IndirectSymbols.Index == Int {
                 guard let offset = UInt64(exactly: info.r_address) else { continue }
                 let (address, overflow) = extRelocBase.addingReportingOverflow(offset)
                 guard !overflow, let bindAddress = UInt(exactly: address) else { continue }
-                var addend: Int64 = addendLoader(address)
                 let symbol = symbols[AnyIndex(symbolIndex)]
-                if info.layout.r_type == 0 /* GENERIC_RELOC_VANILLA (pointer)*/ {
-                    addend = 0
+                // Only pointer relocations (r_type 0 on every architecture) carry
+                // an addend in the slot.
+                // https://github.com/apple-oss-distributions/ld64/blob/59a99ab60399c5e6c49e6945a9e1049c42b71135/src/other/dyldinfo.cpp#L2542-L2545
+                var addend: Int64 = 0
+                if info.layout.r_type == 0 {
+                    let raw = addendLoader(address)
+                    // A pointer narrower than 64 bits is zero-extended, as in ld64.
+                    switch info.length {
+                    case .quad: addend = raw
+                    case .long: addend = Int64(UInt32(truncatingIfNeeded: raw))
+                    case .word: addend = Int64(UInt16(truncatingIfNeeded: raw))
+                    case .byte: addend = Int64(UInt8(truncatingIfNeeded: raw))
+                    case nil: addend = 0
+                    }
                 }
                 if header.flags.contains(.prebound) {
                     addend -= numericCast(symbol.offset)
@@ -1015,11 +1025,10 @@ extension MachORepresentable where IndirectSymbols.Index == Int {
                 $0.flags.type == .non_lazy_symbol_pointers
             }
             for section in sections {
-                guard let indirectSymbolIndex = section.indirectSymbolIndex,
-                      let count = section.numberOfIndirectSymbols else {
+                guard let range = _indirectSymbolRange(of: section, in: indirectSymbols) else {
                     continue
                 }
-                let indirectSymbols = indirectSymbols[indirectSymbolIndex ..< indirectSymbolIndex + count]
+                let indirectSymbols = indirectSymbols[range]
                 for (i, indirectSymbol) in indirectSymbols.enumerated() {
                     guard let index = indirectSymbol.index,
                           0 <= index && index < symbols.count else {
@@ -1047,6 +1056,25 @@ extension MachORepresentable where IndirectSymbols.Index == Int {
     /// Returns the unslid address of a slot in a section, or `nil` if it cannot be represented.
     ///
     /// Reads the full-width `addr` so kernel addresses above `Int.max` do not trap.
+    /// Range of the indirect symbol table that `section` covers.
+    ///
+    /// Returns nil when the section runs past the end of the table, which dyld
+    /// rejects as "section overflows indirect symbol table".
+    private func _indirectSymbolRange(
+        of section: any SectionProtocol,
+        in indirectSymbols: IndirectSymbols
+    ) -> Range<Int>? {
+        guard let start = section.indirectSymbolIndex,
+              let count = section.numberOfIndirectSymbols,
+              start >= 0, count >= 0,
+              start <= indirectSymbols.count,
+              count <= indirectSymbols.count - start else {
+            return nil
+        }
+        let lowerBound = indirectSymbols.index(indirectSymbols.startIndex, offsetBy: start)
+        return lowerBound ..< lowerBound + count
+    }
+
     private func _classicBindAddress(in section: any SectionProtocol, offset: UInt64) -> UInt? {
         let start = (section as? Section64)?.layout.addr ?? UInt64(section.address)
         let (address, overflow) = start.addingReportingOverflow(offset)
