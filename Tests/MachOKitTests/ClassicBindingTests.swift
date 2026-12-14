@@ -25,6 +25,28 @@ final class ClassicBindingTests: XCTestCase {
         XCTAssertEqual(machO.classicLazyBindingSymbols?.map(\.address), [0x1_0000_1005])
     }
 
+    func testClassicBindsFollowDyldFixupFormat() throws {
+        let stubs = UInt32(S_SYMBOL_STUBS | S_ATTR_SELF_MODIFYING_CODE)
+        // dyld uses classic binds only without opcode-based or chained fixups,
+        // with no exception for kernel collections.
+        for command in [LoadCommandType.dyldInfo, .dyldInfoOnly, .dyldChainedFixups] {
+            let pointers = fixture(flags: UInt32(S_NON_LAZY_SYMBOL_POINTERS), localCount: 2, fixupCommand: command)
+            XCTAssertEqual(try MachOFile(data: pointers).classicBindingSymbols?.count, 0, "\(command)")
+            pointers.withUnsafeBytes { bytes in
+                let image = MachOImage(ptr: bytes.baseAddress!.assumingMemoryBound(to: mach_header.self))
+                XCTAssertEqual(image.classicBindingSymbols?.count, 0, "\(command)")
+            }
+            let lazy = fixture(flags: stubs, fixupCommand: command)
+            XCTAssertEqual(try MachOFile(data: lazy).classicLazyBindingSymbols?.count, 0, "\(command)")
+        }
+        let fileset = fixture(
+            flags: UInt32(S_NON_LAZY_SYMBOL_POINTERS),
+            fileType: UInt32(MH_FILESET),
+            fixupCommand: .dyldChainedFixups
+        )
+        XCTAssertEqual(try MachOFile(data: fileset).classicBindingSymbols?.count, 0)
+    }
+
     func testSwappedLocalRelocations() throws {
         var header = mach_header()
         header.magic = UInt32(MH_CIGAM)

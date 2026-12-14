@@ -179,6 +179,9 @@ public protocol MachORepresentable {
     ///
     /// It is retrieved from ``externalRelocations`` and ``indirectSymbols``.
     ///
+    /// Like dyld, this is empty when the image uses `LC_DYLD_INFO(_ONLY)`
+    /// (see ``bindingSymbols``) or chained fixups (see ``dyldChainedFixups``).
+    ///
     /// [ld64 implementation](https://github.com/apple-oss-distributions/ld64/blob/59a99ab60399c5e6c49e6945a9e1049c42b71135/src/other/dyldinfo.cpp#L2519)
     /// [dyld implementation](https://github.com/apple-oss-distributions/dyld/blob/b492ac15734277d89795b6f97f0e2feb1aa45595/common/MachOAnalyzer.cpp#L1707)
     var classicBindingSymbols: [ClassicBindingSymbol]? { get }
@@ -186,6 +189,9 @@ public protocol MachORepresentable {
     /// Sequence of classic lazy binding symbols
     ///
     /// It is retrieved from ``indirectSymbols``.
+    ///
+    /// Like dyld, this is empty when the image uses `LC_DYLD_INFO(_ONLY)`
+    /// (see ``lazyBindingSymbols``) or chained fixups (see ``dyldChainedFixups``).
     ///
     /// [ld64 implementation](https://github.com/apple-oss-distributions/ld64/blob/59a99ab60399c5e6c49e6945a9e1049c42b71135/src/other/dyldinfo.cpp#L2590)
     var classicLazyBindingSymbols: [ClassicBindingSymbol]? { get }
@@ -846,8 +852,36 @@ extension MachORepresentable {
     }
 }
 
+extension MachORepresentable {
+    /// Whether the image has `LC_DYLD_INFO` or `LC_DYLD_INFO_ONLY`.
+    ///
+    /// [dyld implementation](https://github.com/apple-oss-distributions/dyld/blob/fd8d0c4d52320ebf64db34f3cb280310d905c5ae/common/MachOFile.cpp#L1491-L1494)
+    internal var _hasOpcodeFixups: Bool {
+        loadCommands.info(of: LoadCommand.dyldInfo) != nil ||
+            loadCommands.info(of: LoadCommand.dyldInfoOnly) != nil
+    }
+
+    /// Whether the image has `LC_DYLD_CHAINED_FIXUPS`.
+    ///
+    /// [dyld implementation](https://github.com/apple-oss-distributions/dyld/blob/fd8d0c4d52320ebf64db34f3cb280310d905c5ae/common/MachOFile.cpp#L1486-L1489)
+    internal var _hasChainedFixupsLoadCommand: Bool {
+        loadCommands.dyldChainedFixups != nil
+    }
+
+    /// Whether dyld binds this image from external relocations and indirect symbols.
+    ///
+    /// dyld uses classic binds only when the image has neither opcode-based
+    /// nor chained fixups.
+    ///
+    /// [dyld implementation](https://github.com/apple-oss-distributions/dyld/blob/fd8d0c4d52320ebf64db34f3cb280310d905c5ae/common/MachOAnalyzer.cpp#L4371-L4385)
+    internal var _usesClassicBinds: Bool {
+        !_hasOpcodeFixups && !_hasChainedFixupsLoadCommand
+    }
+}
+
 extension MachORepresentable where IndirectSymbols.Index == Int {
     public var classicLazyBindingSymbols: [ClassicBindingSymbol]? {
+        guard _usesClassicBinds else { return [] }
         guard let indirectSymbols else { return nil }
 
         var result: [ClassicBindingSymbol] = []
@@ -912,6 +946,8 @@ extension MachORepresentable where IndirectSymbols.Index == Int {
     internal func _classicBindingSymbols(
         addendLoader: (_ address: UInt64) -> Int64
     ) -> [ClassicBindingSymbol]? {
+        guard _usesClassicBinds else { return [] }
+
         let loadCommands = self.loadCommands
 
         guard let text: any SegmentCommandProtocol = loadCommands.text64 ?? loadCommands.text else {
