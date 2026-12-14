@@ -75,14 +75,26 @@ extension MachORepresentable {
             return result
         }
         for section in sections {
-            guard section.flags.type == .non_lazy_symbol_pointers || section.flags.type == .lazy_symbol_pointers,
-                  let start = section.indirectSymbolIndex, start <= indirectSymbols.count,
+            // https://github.com/apple-oss-distributions/dyld/blob/fd8d0c4d52320ebf64db34f3cb280310d905c5ae/common/MachOAnalyzer.cpp#L1201-L1225
+            let elementSize: UInt64
+            switch section.flags.type {
+            case .non_lazy_symbol_pointers, .lazy_symbol_pointers:
+                elementSize = pointerSize
+            case .symbol_stubs:
+                guard cpu == .i386,
+                      section.flags.attributes.contains(.self_modifying_code),
+                      let stubSize = section.stubSize, stubSize == 5 else { continue }
+                elementSize = UInt64(stubSize)
+            default:
+                continue
+            }
+            guard let start = section.indirectSymbolIndex, start <= indirectSymbols.count,
                   let count = section.numberOfIndirectSymbols, count <= indirectSymbols.count - start else { continue }
             let address = (section as? Section64)?.layout.addr ?? UInt64(section.address)
             let first = indirectSymbols.index(indirectSymbols.startIndex, offsetBy: start)
             for (slot, symbol) in indirectSymbols[first...].prefix(count).enumerated() {
                 guard symbol.isLocal, !symbol.isAbsolute else { continue }
-                let (location, overflow) = address.addingReportingOverflow(UInt64(slot) * pointerSize)
+                let (location, overflow) = address.addingReportingOverflow(UInt64(slot) * elementSize)
                 guard !overflow else { continue }
                 appendRebase(at: location, fromRelocation: false)
             }

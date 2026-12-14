@@ -91,7 +91,7 @@ final class ClassicBindingTests: XCTestCase {
         XCTAssertEqual(general.layout.r_address, Int32(bitPattern: 0xa4000010))
     }
 
-    func testI386ExecutableLocalRebase() throws {
+    private func i386Fixture(stubFlags: UInt32, stubSize: UInt32) -> Data {
         var data = Data(count: 0x2000)
         var offset = 0
         func append<T>(_ value: T) {
@@ -106,6 +106,7 @@ final class ClassicBindingTests: XCTestCase {
         header.filetype = UInt32(MH_EXECUTE)
         header.ncmds = 3
         header.sizeofcmds = UInt32(2 * MemoryLayout<segment_command>.size + MemoryLayout<dysymtab_command>.size)
+        header.sizeofcmds += UInt32(MemoryLayout<section>.size)
         append(header)
         for (index, name) in ["__TEXT", "__LINKEDIT"].enumerated() {
             var segment = segment_command()
@@ -117,7 +118,22 @@ final class ClassicBindingTests: XCTestCase {
             segment.vmsize = 0x1000
             segment.filesize = 0x1000
             segment.initprot = VM_PROT_READ | VM_PROT_EXECUTE
+            if index == 0 {
+                segment.nsects = 1
+                segment.cmdsize += UInt32(MemoryLayout<section>.size)
+            }
             append(segment)
+            if index == 0 {
+                var stubs = section()
+                stubs.segname = segment.segname
+                withUnsafeMutableBytes(of: &stubs.sectname) { $0.copyBytes(from: "__stubs".utf8) }
+                stubs.offset = 0x400
+                stubs.addr = segment.vmaddr + stubs.offset
+                stubs.size = 2 * stubSize
+                stubs.flags = stubFlags
+                stubs.reserved2 = stubSize
+                append(stubs)
+            }
         }
         var command = dysymtab_command()
         command.cmd = UInt32(LC_DYSYMTAB)
@@ -127,15 +143,24 @@ final class ClassicBindingTests: XCTestCase {
         command.nlocrel = 2
         command.extreloff = 0x1014
         command.nextrel = 1
+        command.indirectsymoff = 0x101c
+        command.nindirectsyms = 2
         append(command)
         offset = Int(command.locreloff)
         append(UInt64(0x04000001_00000300))
         append(UInt64(0x05000001_00000304)) // PC-relative
         append(UInt64(0x0c000000_00000308))
+        append(UInt32(INDIRECT_SYMBOL_ABS))
+        append(UInt32(INDIRECT_SYMBOL_LOCAL))
+        return data
+    }
+
+    func testI386ExecutableLocalRebase() throws {
+        let data = i386Fixture(stubFlags: UInt32(S_SYMBOL_STUBS | S_ATTR_SELF_MODIFYING_CODE), stubSize: 5)
         let file = try MachOFile(data: data)
         let rebases = file.classicRebases
-        XCTAssertEqual(rebases.map { $0.address(in: file) }, [0x1300, 0x1304])
-        XCTAssertEqual(rebases.map(\.type), [.text_absolute32, .text_absolute32])
+        XCTAssertEqual(rebases.map { $0.address(in: file) }, [0x1300, 0x1304, 0x1405])
+        XCTAssertEqual(rebases.map(\.type), [.text_absolute32, .text_absolute32, .pointer])
         data.withUnsafeBytes { bytes in
             let image = MachOImage(ptr: bytes.baseAddress!.assumingMemoryBound(to: mach_header.self))
             let local = image.localRelocations?.map { $0.generalInfo(for: .i386) }
@@ -145,8 +170,25 @@ final class ClassicBindingTests: XCTestCase {
             XCTAssertEqual(external?.r_address, 0x308)
             XCTAssertEqual(external?.symbolIndex, 0)
             XCTAssertEqual(external?.length, .long)
-            XCTAssertEqual(image.classicRebases.map { $0.address(in: image) }, [0x1300, 0x1304])
+            XCTAssertEqual(image.classicRebases.map { $0.address(in: image) }, [0x1300, 0x1304, 0x1405])
         }
+    }
+
+    func testClassicRebasesSkipUnsupportedStubs() throws {
+        let flags = UInt32(S_SYMBOL_STUBS | S_ATTR_SELF_MODIFYING_CODE)
+        for data in [
+            i386Fixture(stubFlags: UInt32(S_SYMBOL_STUBS), stubSize: 5),
+            i386Fixture(stubFlags: flags, stubSize: 6)
+        ] {
+            let file = try MachOFile(data: data)
+            XCTAssertEqual(file.classicRebases.map { $0.address(in: file) }, [0x1300, 0x1304])
+        }
+
+        var data = fixture(flags: flags)
+        withUnsafeBytes(of: UInt32(INDIRECT_SYMBOL_LOCAL)) {
+            data.replaceSubrange(0x2044 ..< 0x2048, with: $0)
+        }
+        XCTAssertTrue(try MachOFile(data: data).classicRebases.isEmpty)
     }
 
     func testClassicRebasesUseLocalTableRegardlessOfExternBit() throws {
