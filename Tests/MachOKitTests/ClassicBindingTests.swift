@@ -161,6 +161,7 @@ final class ClassicBindingTests: XCTestCase {
         let rebases = file.classicRebases
         XCTAssertEqual(rebases.map { $0.address(in: file) }, [0x1300, 0x1304, 0x1405])
         XCTAssertEqual(rebases.map(\.type), [.text_absolute32, .text_absolute32, .pointer])
+        XCTAssertEqual(rebases.map(\.size), [4, 4, 4])
         data.withUnsafeBytes { bytes in
             let image = MachOImage(ptr: bytes.baseAddress!.assumingMemoryBound(to: mach_header.self))
             let local = image.localRelocations?.map { $0.generalInfo(for: .i386) }
@@ -210,6 +211,7 @@ final class ClassicBindingTests: XCTestCase {
         let file = try MachOFile(data: data)
         let expected: [UInt?] = [0x1_0000_1010, 0x1_0000_1018, 0x1_0000_1000]
         XCTAssertEqual(file.classicRebases.map { $0.address(in: file) }, expected)
+        XCTAssertEqual(file.classicRebases.map(\.size), [8, 8, 8])
         XCTAssertTrue(file.rebases.isEmpty)
         data.withUnsafeBytes { bytes in
             let image = MachOImage(ptr: bytes.baseAddress!.assumingMemoryBound(to: mach_header.self))
@@ -263,12 +265,12 @@ final class ClassicBindingTests: XCTestCase {
     }
 
     func testMixedWidthKernelRelocations() throws {
-        func offsets(
+        func rebases(
             _ type: UInt32,
             cpu: cpu_type_t,
             subtype: cpu_subtype_t,
             loadDylinker: Bool = false
-        ) throws -> [UInt] {
+        ) throws -> [Rebase] {
             let data = fixture(
                 flags: UInt32(S_REGULAR),
                 localCount: 2,
@@ -278,28 +280,41 @@ final class ClassicBindingTests: XCTestCase {
                 subtype: subtype,
                 loadDylinker: loadDylinker
             )
-            return try MachOFile(data: data).classicRebases.map(\.segmentOffset)
+            return try MachOFile(data: data).classicRebases
         }
 
         for type in [UInt32(MH_FILESET), UInt32(MH_EXECUTE)] {
-            XCTAssertEqual(try offsets(type, cpu: CPU_TYPE_X86_64, subtype: CPU_SUBTYPE_X86_64_ALL), [16, 24])
-            XCTAssertEqual(try offsets(type, cpu: CPU_TYPE_X86_64, subtype: CPU_SUBTYPE_X86_64_H), [16, 24])
-            XCTAssertEqual(try offsets(type, cpu: CPU_TYPE_ARM64, subtype: CPU_SUBTYPE_ARM64_ALL), [24])
+            for subtype in [CPU_SUBTYPE_X86_64_ALL, CPU_SUBTYPE_X86_64_H] {
+                let mixed = try rebases(type, cpu: CPU_TYPE_X86_64, subtype: subtype)
+                XCTAssertEqual(mixed.map(\.segmentOffset), [16, 24])
+                XCTAssertEqual(mixed.map(\.type), [.pointer, .pointer])
+                XCTAssertEqual(mixed.map(\.is64BitPointer), [false, true])
+                XCTAssertEqual(mixed.map(\.size), [4, 8])
+            }
+            let arm64 = try rebases(type, cpu: CPU_TYPE_ARM64, subtype: CPU_SUBTYPE_ARM64_ALL)
+            XCTAssertEqual(arm64.map(\.segmentOffset), [24])
+            XCTAssertEqual(arm64.map(\.size), [8])
         }
-        XCTAssertEqual(try offsets(
+        let dynamic = try rebases(
             UInt32(MH_EXECUTE), cpu: CPU_TYPE_X86_64, subtype: CPU_SUBTYPE_X86_64_ALL, loadDylinker: true
-        ), [24])
+        )
+        XCTAssertEqual(dynamic.map(\.segmentOffset), [24])
+        XCTAssertEqual(dynamic.map(\.size), [8])
     }
 
-    func testMixedWidthKernelRebaseBoundsUsePointerSize() throws {
-        let data = fixture(
-            flags: UInt32(S_REGULAR),
-            localCount: 2,
-            fileType: UInt32(MH_FILESET),
-            firstRecord: 0x04000000_00000ffc // Only four bytes remain in __DATA.
-        )
-        let file = try MachOFile(data: data)
-        XCTAssertEqual(file.classicRebases.map(\.segmentOffset), [0x18])
+    func testMixedWidthKernelRebaseBoundsUseSlotSize() throws {
+        func offsets(_ firstRecord: UInt64) throws -> [UInt] {
+            let data = fixture(
+                flags: UInt32(S_REGULAR),
+                localCount: 2,
+                fileType: UInt32(MH_FILESET),
+                firstRecord: firstRecord
+            )
+            return try MachOFile(data: data).classicRebases.map(\.segmentOffset)
+        }
+        // Only four bytes remain in __DATA: a 32-bit slot fits, a 64-bit slot does not.
+        XCTAssertEqual(try offsets(0x04000000_00000ffc), [0x18, 0xffc])
+        XCTAssertEqual(try offsets(0x06000000_00000ffc), [0x18])
     }
 
     func testLocalRelocationBaseUsesPreferredLoadAddress() throws {

@@ -12,12 +12,33 @@ public struct Rebase: Sendable {
     public let type: RebaseType
     public let segmentIndex: Int
     public let segmentOffset: UInt
+    /// Whether a `.pointer` rebase targets a 64-bit slot.
+    ///
+    /// Opcode-based rebases use the image's pointer width. Classic local
+    /// relocations can mix widths, as in x86_64 kernel collections.
+    public let is64BitPointer: Bool
 
-    /// Creates a rebase with its type and segment location.
-    public init(type: RebaseType, segmentIndex: Int, segmentOffset: UInt) {
+    /// Creates a rebase with its type, segment location, and pointer width.
+    public init(
+        type: RebaseType,
+        segmentIndex: Int,
+        segmentOffset: UInt,
+        is64BitPointer: Bool
+    ) {
         self.type = type
         self.segmentIndex = segmentIndex
         self.segmentOffset = segmentOffset
+        self.is64BitPointer = is64BitPointer
+    }
+}
+
+extension Rebase {
+    /// The number of bytes to slide at the rebase location.
+    public var size: Int {
+        switch type {
+        case .pointer: is64BitPointer ? 8 : 4
+        case .text_absolute32, .text_pcrel32: 4
+        }
     }
 }
 

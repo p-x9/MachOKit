@@ -22,17 +22,20 @@ extension MachORepresentable {
         var result: [Rebase] = []
 
         // https://github.com/apple-oss-distributions/dyld/blob/fd8d0c4d52320ebf64db34f3cb280310d905c5ae/common/MachOAnalyzer.cpp#L745-L748
-        func appendRebase(at address: UInt64, fromRelocation: Bool) {
+        func appendRebase(at address: UInt64, is64BitPointer: Bool, fromRelocation: Bool) {
             for (index, segment) in segments.enumerated() {
                 guard let range = segment.virtualMemoryRange, range.contains(address),
-                      pointerSize <= range.upperBound - address,
                       let offset = UInt(exactly: address - range.lowerBound) else { continue }
                 let text = fromRelocation && cpu == .i386 && segment.initialProtection.contains(.execute)
-                result.append(.init(
+                let rebase = Rebase(
                     type: text ? .text_absolute32 : .pointer,
                     segmentIndex: index,
-                    segmentOffset: offset
-                ))
+                    segmentOffset: offset,
+                    is64BitPointer: is64BitPointer
+                )
+                // Check the bounds with the slot's own width, which can be 32-bit in a 64-bit kernel collection.
+                guard UInt64(rebase.size) <= range.upperBound - address else { continue }
+                result.append(rebase)
                 return
             }
         }
@@ -66,7 +69,7 @@ extension MachORepresentable {
                     guard !overflow else { continue }
                     address = value
                 }
-                appendRebase(at: address, fromRelocation: true)
+                appendRebase(at: address, is64BitPointer: info.length == .quad, fromRelocation: true)
             }
         }
 
@@ -96,7 +99,7 @@ extension MachORepresentable {
                 guard symbol.isLocal, !symbol.isAbsolute else { continue }
                 let (location, overflow) = address.addingReportingOverflow(UInt64(slot) * elementSize)
                 guard !overflow else { continue }
-                appendRebase(at: location, fromRelocation: false)
+                appendRebase(at: location, is64BitPointer: is64Bit, fromRelocation: false)
             }
         }
         return result

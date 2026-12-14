@@ -221,7 +221,8 @@ extension Sequence<RebaseOperation> {
                         .init(
                             type: rebaseType,
                             segmentIndex: segmentIndex,
-                            segmentOffset: segmentOffset
+                            segmentOffset: segmentOffset,
+                            is64BitPointer: is64Bit
                         )
                     )
                     segmentOffset &+= UInt(ptrSize)
@@ -240,7 +241,8 @@ extension Sequence<RebaseOperation> {
                         .init(
                             type: rebaseType,
                             segmentIndex: segmentIndex,
-                            segmentOffset: segmentOffset
+                            segmentOffset: segmentOffset,
+                            is64BitPointer: is64Bit
                         )
                     )
                     segmentOffset &+= UInt(ptrSize)
@@ -251,7 +253,8 @@ extension Sequence<RebaseOperation> {
                     .init(
                         type: rebaseType,
                         segmentIndex: segmentIndex,
-                        segmentOffset: segmentOffset
+                        segmentOffset: segmentOffset,
+                        is64BitPointer: is64Bit
                     )
                 )
                 segmentOffset &+= offset
@@ -271,7 +274,8 @@ extension Sequence<RebaseOperation> {
                         .init(
                             type: rebaseType,
                             segmentIndex: segmentIndex,
-                            segmentOffset: segmentOffset
+                            segmentOffset: segmentOffset,
+                            is64BitPointer: is64Bit
                         )
                     )
                     segmentOffset &+= skip &+ UInt(ptrSize)
