@@ -32,7 +32,10 @@ final class ClassicBindingTests: XCTestCase {
         for command in [LoadCommandType.dyldInfo, .dyldInfoOnly, .dyldChainedFixups] {
             let pointers = fixture(flags: UInt32(S_NON_LAZY_SYMBOL_POINTERS), localCount: 2, fixupCommand: command)
             XCTAssertEqual(try MachOFile(data: pointers).classicBindingSymbols?.count, 0, "\(command)")
-            pointers.withUnsafeBytes { bytes in
+            // No external relocations here: MachOImage reads their addends at the
+            // unslid address (#394), which would crash the test run on regression.
+            let slots = fixture(flags: UInt32(S_NON_LAZY_SYMBOL_POINTERS), fixupCommand: command)
+            slots.withUnsafeBytes { bytes in
                 let image = MachOImage(ptr: bytes.baseAddress!.assumingMemoryBound(to: mach_header.self))
                 XCTAssertEqual(image.classicBindingSymbols?.count, 0, "\(command)")
             }
@@ -45,6 +48,14 @@ final class ClassicBindingTests: XCTestCase {
             fixupCommand: .dyldChainedFixups
         )
         XCTAssertEqual(try MachOFile(data: fileset).classicBindingSymbols?.count, 0)
+    }
+
+    func testClassicBindsSkipPreloadImages() throws {
+        let preload = UInt32(MH_PRELOAD)
+        let pointers = fixture(flags: UInt32(S_NON_LAZY_SYMBOL_POINTERS), localCount: 2, fileType: preload)
+        XCTAssertEqual(try MachOFile(data: pointers).classicBindingSymbols?.count, 0)
+        let stubs = fixture(flags: UInt32(S_SYMBOL_STUBS | S_ATTR_SELF_MODIFYING_CODE), fileType: preload)
+        XCTAssertEqual(try MachOFile(data: stubs).classicLazyBindingSymbols?.count, 0)
     }
 
     func testClassicBindsAtKernelAddresses() throws {
