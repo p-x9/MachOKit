@@ -7,6 +7,17 @@ extension MachORepresentable {
               header.fileType != .object else {
             return []
         }
+        // dyld processes classic relocations only when the image has neither
+        // LC_DYLD_INFO(_ONLY) nor chained fixups. Kernel collections can mix
+        // chained fixups with classic relocations.
+        // https://github.com/apple-oss-distributions/dyld/blob/fd8d0c4d52320ebf64db34f3cb280310d905c5ae/common/MachOAnalyzer.cpp#L934
+        // https://github.com/apple-oss-distributions/dyld/blob/fd8d0c4d52320ebf64db34f3cb280310d905c5ae/common/MachOAnalyzer.cpp#L1024-L1031
+        let hasDyldInfo = loadCommands.info(of: LoadCommand.dyldInfo) != nil ||
+            loadCommands.info(of: LoadCommand.dyldInfoOnly) != nil
+        guard !hasDyldInfo,
+              loadCommands.dyldChainedFixups == nil || header.fileType == .fileset else {
+            return []
+        }
         let segments = self.segments.prefix { $0.segmentName != SEG_LINKEDIT }
         let cpu = header.cpuType
         let relocSize: RelocationLength = is64Bit ? .quad : .long

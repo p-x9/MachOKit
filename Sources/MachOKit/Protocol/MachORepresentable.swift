@@ -169,7 +169,10 @@ public protocol MachORepresentable {
     var localRelocations: Relocations? { get }
 
     /// Classic rebase locations from local relocations and local indirect pointers.
-    /// Independent of the opcode-based ``rebases``. Invalid records are skipped.
+    ///
+    /// Like dyld, this is empty when the image uses `LC_DYLD_INFO(_ONLY)` (see ``rebases``)
+    /// or chained fixups, except in kernel collections, which can mix chained fixups
+    /// with classic relocations. Invalid records are skipped.
     var classicRebases: [Rebase] { get }
 
     /// Sequence of classic binding symbols

@@ -283,6 +283,24 @@ final class ClassicBindingTests: XCTestCase {
         XCTAssertEqual(try indices(UInt32(MH_KEXT_BUNDLE), firstProtection: VM_PROT_WRITE), [1, 1])
     }
 
+    func testClassicRebasesFollowDyldFixupFormat() throws {
+        func offsets(_ fileType: UInt32, _ command: LoadCommandType) throws -> [UInt] {
+            let data = fixture(
+                flags: UInt32(S_NON_LAZY_SYMBOL_POINTERS),
+                localCount: 2,
+                fileType: fileType,
+                fixupCommand: command
+            )
+            return try MachOFile(data: data).classicRebases.map(\.segmentOffset)
+        }
+        // dyld uses classic relocations only without opcode-based or chained fixups.
+        for command in [LoadCommandType.dyldInfo, .dyldInfoOnly, .dyldChainedFixups] {
+            XCTAssertEqual(try offsets(UInt32(MH_BUNDLE), command), [], "\(command)")
+        }
+        // Kernel collections can mix chained fixups with classic relocations.
+        XCTAssertEqual(try offsets(UInt32(MH_FILESET), .dyldChainedFixups), [0x10, 0x18, 0])
+    }
+
     func testClassicIndirectRebasesSkipAbsoluteSlots() throws {
         var data = fixture(flags: UInt32(S_LAZY_SYMBOL_POINTERS))
         let local = UInt32(INDIRECT_SYMBOL_LOCAL)
@@ -324,6 +342,7 @@ final class ClassicBindingTests: XCTestCase {
         cpu: cpu_type_t = CPU_TYPE_X86_64,
         subtype: cpu_subtype_t = CPU_SUBTYPE_X86_64_ALL,
         loadDylinker: Bool = false,
+        fixupCommand: LoadCommandType? = nil,
         leadingSegments: [(String, vm_prot_t)] = [("__TEXT", VM_PROT_READ), ("__DATA", VM_PROT_READ | VM_PROT_WRITE)]
     ) -> Data {
         var data = Data(count: 0x3000)
@@ -357,6 +376,17 @@ final class ClassicBindingTests: XCTestCase {
             data.replaceSubrange(start ..< start + path.count, with: path)
             header.ncmds += 1
             header.sizeofcmds += command.cmdsize
+        }
+        if let fixupCommand {
+            // An empty LC_DYLD_INFO(_ONLY) or LC_DYLD_CHAINED_FIXUPS only marks the fixup format.
+            let size = fixupCommand == .dyldChainedFixups
+                ? MemoryLayout<linkedit_data_command>.size
+                : MemoryLayout<dyld_info_command>.size
+            let offset = MemoryLayout<mach_header_64>.size + Int(header.sizeofcmds)
+            store(fixupCommand.rawValue, at: offset)
+            store(UInt32(size), at: offset + 4)
+            header.ncmds += 1
+            header.sizeofcmds += UInt32(size)
         }
         store(header, at: 0)
 
