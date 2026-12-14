@@ -24,7 +24,10 @@ public protocol MachORepresentable {
     associatedtype FunctionStarts: Sequence<FunctionStart>
     associatedtype DataInCode: RandomAccessCollection<DataInCodeEntry>
     associatedtype DyldChainedFixups: DyldChainedFixupsProtocol
-    associatedtype ExternalRelocations: RandomAccessCollection<Relocation>
+    associatedtype Relocations: RandomAccessCollection<Relocation>
+
+    @available(*, deprecated, renamed: "Relocations")
+    typealias ExternalRelocations = Relocations
     associatedtype CodeSign: CodeSignProtocol
 
     /// A boolean value that indicates whether MachO is a 64-bit architecture.
@@ -160,7 +163,17 @@ public protocol MachORepresentable {
     var dyldChainedFixups: DyldChainedFixups? { get }
 
     /// Sequence of external relocation infos
-    var externalRelocations: ExternalRelocations? { get }
+    var externalRelocations: Relocations? { get }
+
+    /// Local relocation records from `LC_DYSYMTAB` (`locreloff` and `nlocrel`).
+    var localRelocations: Relocations? { get }
+
+    /// Classic rebase locations from local relocations and local indirect pointers.
+    ///
+    /// Like dyld, this is empty when the image uses `LC_DYLD_INFO(_ONLY)` (see ``rebases``)
+    /// or chained fixups, except in kernel collections, which can mix chained fixups
+    /// with classic relocations. Invalid records are skipped.
+    var classicRebases: [Rebase] { get }
 
     /// Sequence of classic binding symbols
     ///
@@ -923,7 +936,8 @@ extension MachORepresentable where IndirectSymbols.Index == Int {
         // external relocations lack a base; indirect symbols are independent.
         if let extRelocBase, let externalRelocations {
             for relocation in externalRelocations {
-                guard case let .general(info) = relocation.info else { continue }
+                // Preserve the high-bit check until bind addresses support signed offsets.
+                guard case let .general(info) = relocation.info(for: .any) else { continue }
                 guard let symbolIndex = info.symbolIndex,
                       0 <= symbolIndex && symbolIndex < symbols.count else {
                     continue

@@ -25,7 +25,326 @@ final class ClassicBindingTests: XCTestCase {
         XCTAssertEqual(machO.classicLazyBindingSymbols?.map(\.address), [0x1_0000_1005])
     }
 
-    private func fixture(flags: UInt32) -> Data {
+    func testSwappedLocalRelocations() throws {
+        var header = mach_header()
+        header.magic = UInt32(MH_CIGAM)
+        header.filetype = UInt32(MH_OBJECT).byteSwapped
+        header.ncmds = UInt32(1).byteSwapped
+        header.sizeofcmds = UInt32(MemoryLayout<dysymtab_command>.size).byteSwapped
+
+        var command = dysymtab_command()
+        command.cmd = UInt32(LC_DYSYMTAB).byteSwapped
+        command.cmdsize = header.sizeofcmds
+        command.locreloff = UInt32(MemoryLayout.size(ofValue: header) + MemoryLayout.size(ofValue: command)).byteSwapped
+        command.nlocrel = UInt32(1).byteSwapped
+
+        var data = withUnsafeBytes(of: header) { Data($0) }
+        withUnsafeBytes(of: command) { data.append(contentsOf: $0) }
+        data.append(contentsOf: [0, 0, 0, 0x10, 0, 0, 0, 0])
+        let file = try MachOFile(data: data)
+        XCTAssertEqual(file.localRelocations?.first?.generalInfo(for: .any)?.r_address, 0x10)
+    }
+
+    func testLocalRelocations() throws {
+        func check<M: MachORepresentable>(_ machO: M) {
+            let cpu = machO.header.cpuType ?? .any
+            let local = machO.localRelocations?.map { $0.generalInfo(for: cpu) }
+            let external = machO.externalRelocations?.map { $0.generalInfo(for: cpu) }
+            XCTAssertEqual(local?.map { $0?.r_address }, [0x10, 0x18])
+            XCTAssertEqual(local?.map { $0?.sectionOrdinal }, [1, 1])
+            XCTAssertEqual(local?.map { $0?.length }, [.quad, .quad])
+            XCTAssertEqual(external?.map { $0?.r_address }, [0x20])
+            XCTAssertEqual(external?.map { $0?.symbolIndex }, [0])
+            XCTAssertEqual(external?.map { $0?.length }, [.quad])
+        }
+        let data = fixture(flags: UInt32(S_NON_LAZY_SYMBOL_POINTERS), localCount: 2)
+        check(try MachOFile(data: data))
+        data.withUnsafeBytes { bytes in
+            check(MachOImage(ptr: bytes.baseAddress!.assumingMemoryBound(to: mach_header.self)))
+        }
+    }
+
+    func testRelocationFormatDependsOnCPU() {
+        let relocation = Relocation(rawValue: 0x06000000_a4000010)
+        XCTAssertTrue(relocation.isScattered(for: .i386))
+        XCTAssertFalse(relocation.isScattered(for: .x86_64))
+        XCTAssertFalse(relocation.isScattered(for: .arm64))
+        guard case .scattered = relocation.info(for: .any),
+              case let .scattered(scattered) = relocation.info(for: .i386),
+              case let .general(general) = relocation.info(for: .x86_64) else {
+            return XCTFail("Expected different relocation formats for the same record")
+        }
+        XCTAssertEqual(scattered.layout.r_address, 0x10)
+        XCTAssertEqual(general.layout.r_address, Int32(bitPattern: 0xa4000010))
+    }
+
+    private func i386Fixture(stubFlags: UInt32, stubSize: UInt32) -> Data {
+        var data = Data(count: 0x2000)
+        var offset = 0
+        func append<T>(_ value: T) {
+            withUnsafeBytes(of: value) {
+                data.replaceSubrange(offset ..< offset + $0.count, with: $0)
+                offset += $0.count
+            }
+        }
+        var header = mach_header()
+        header.magic = UInt32(MH_MAGIC)
+        header.cputype = CPU_TYPE_I386
+        header.filetype = UInt32(MH_EXECUTE)
+        header.ncmds = 3
+        header.sizeofcmds = UInt32(2 * MemoryLayout<segment_command>.size + MemoryLayout<dysymtab_command>.size)
+        header.sizeofcmds += UInt32(MemoryLayout<section>.size)
+        append(header)
+        for (index, name) in ["__TEXT", "__LINKEDIT"].enumerated() {
+            var segment = segment_command()
+            segment.cmd = UInt32(LC_SEGMENT)
+            segment.cmdsize = UInt32(MemoryLayout<segment_command>.size)
+            withUnsafeMutableBytes(of: &segment.segname) { $0.copyBytes(from: name.utf8) }
+            segment.fileoff = UInt32(index * 0x1000)
+            segment.vmaddr = segment.fileoff + 0x1000
+            segment.vmsize = 0x1000
+            segment.filesize = 0x1000
+            segment.initprot = VM_PROT_READ | VM_PROT_EXECUTE
+            if index == 0 {
+                segment.nsects = 1
+                segment.cmdsize += UInt32(MemoryLayout<section>.size)
+            }
+            append(segment)
+            if index == 0 {
+                var stubs = section()
+                stubs.segname = segment.segname
+                withUnsafeMutableBytes(of: &stubs.sectname) { $0.copyBytes(from: "__stubs".utf8) }
+                stubs.offset = 0x400
+                stubs.addr = segment.vmaddr + stubs.offset
+                stubs.size = 2 * stubSize
+                stubs.flags = stubFlags
+                stubs.reserved2 = stubSize
+                append(stubs)
+            }
+        }
+        var command = dysymtab_command()
+        command.cmd = UInt32(LC_DYSYMTAB)
+        command.cmdsize = UInt32(MemoryLayout<dysymtab_command>.size)
+        // i386 relocation tables can start on a four-byte boundary.
+        command.locreloff = 0x1004
+        command.nlocrel = 2
+        command.extreloff = 0x1014
+        command.nextrel = 1
+        command.indirectsymoff = 0x101c
+        command.nindirectsyms = 2
+        append(command)
+        offset = Int(command.locreloff)
+        append(UInt64(0x04000001_00000300))
+        append(UInt64(0x05000001_00000304)) // PC-relative
+        append(UInt64(0x0c000000_00000308))
+        append(UInt32(INDIRECT_SYMBOL_ABS))
+        append(UInt32(INDIRECT_SYMBOL_LOCAL))
+        return data
+    }
+
+    func testI386ExecutableLocalRebase() throws {
+        let data = i386Fixture(stubFlags: UInt32(S_SYMBOL_STUBS | S_ATTR_SELF_MODIFYING_CODE), stubSize: 5)
+        let file = try MachOFile(data: data)
+        let rebases = file.classicRebases
+        XCTAssertEqual(rebases.map { $0.address(in: file) }, [0x1300, 0x1304, 0x1405])
+        XCTAssertEqual(rebases.map(\.type), [.text_absolute32, .text_absolute32, .pointer])
+        XCTAssertEqual(rebases.map(\.size), [4, 4, 4])
+        data.withUnsafeBytes { bytes in
+            let image = MachOImage(ptr: bytes.baseAddress!.assumingMemoryBound(to: mach_header.self))
+            let local = image.localRelocations?.map { $0.generalInfo(for: .i386) }
+            XCTAssertEqual(local?.map { $0?.r_address }, [0x300, 0x304])
+            XCTAssertEqual(local?.map { $0?.isRelocatedPCRelative }, [false, true])
+            XCTAssertEqual(image.classicRebases.map { $0.address(in: image) }, [0x1300, 0x1304, 0x1405])
+        }
+    }
+
+    func testClassicRebasesSkipUnsupportedStubs() throws {
+        let flags = UInt32(S_SYMBOL_STUBS | S_ATTR_SELF_MODIFYING_CODE)
+        for data in [
+            i386Fixture(stubFlags: UInt32(S_SYMBOL_STUBS), stubSize: 5),
+            i386Fixture(stubFlags: flags, stubSize: 6)
+        ] {
+            let file = try MachOFile(data: data)
+            XCTAssertEqual(file.classicRebases.map { $0.address(in: file) }, [0x1300, 0x1304])
+        }
+
+        var data = fixture(flags: flags)
+        withUnsafeBytes(of: UInt32(INDIRECT_SYMBOL_LOCAL)) {
+            data.replaceSubrange(0x2044 ..< 0x2048, with: $0)
+        }
+        XCTAssertTrue(try MachOFile(data: data).classicRebases.isEmpty)
+    }
+
+    func testClassicRebasesUseLocalTableRegardlessOfExternBit() throws {
+        let data = fixture(
+            flags: UInt32(S_REGULAR),
+            localCount: 2,
+            firstRecord: 0x0e000000_00000010 // r_extern in the local relocation table
+        )
+        XCTAssertEqual(try MachOFile(data: data).classicRebases.map(\.segmentOffset), [0x10, 0x18])
+    }
+
+    func testClassicRebases() throws {
+        let data = fixture(flags: UInt32(S_NON_LAZY_SYMBOL_POINTERS), localCount: 2)
+        let file = try MachOFile(data: data)
+        let expected: [UInt?] = [0x1_0000_1010, 0x1_0000_1018, 0x1_0000_1000]
+        XCTAssertEqual(file.classicRebases.map { $0.address(in: file) }, expected)
+        XCTAssertEqual(file.classicRebases.map(\.size), [8, 8, 8])
+        XCTAssertTrue(file.rebases.isEmpty)
+        data.withUnsafeBytes { bytes in
+            let image = MachOImage(ptr: bytes.baseAddress!.assumingMemoryBound(to: mach_header.self))
+            XCTAssertEqual(image.classicRebases.map { $0.address(in: image) }, expected)
+        }
+    }
+
+    func testClassicRebasesWithSignedKernelOffsets() throws {
+        let data = fixture(
+            flags: UInt32(S_REGULAR),
+            localCount: 2,
+            baseAddress: 0xffffff80_00200000,
+            fileType: UInt32(MH_FILESET),
+            firstRecord: 0x06000000_fffffff8
+        )
+        let file = try MachOFile(data: data)
+        XCTAssertEqual(file.classicRebases.map { $0.address(in: file) }, [
+            0xffffff80_00200ff8, 0xffffff80_00201018
+        ])
+    }
+
+    func testMixedWidthKernelRelocations() throws {
+        func rebases(
+            _ type: UInt32,
+            cpu: cpu_type_t = CPU_TYPE_X86_64,
+            subtype: cpu_subtype_t = CPU_SUBTYPE_X86_64_ALL,
+            loadDylinker: Bool = false
+        ) throws -> [Rebase] {
+            let data = fixture(
+                flags: UInt32(S_REGULAR),
+                localCount: 2,
+                fileType: type,
+                firstRecord: 0x04000000_00000010,
+                cpu: cpu,
+                subtype: subtype,
+                loadDylinker: loadDylinker
+            )
+            return try MachOFile(data: data).classicRebases
+        }
+
+        // x86_64 kernel collections and static executables accept 32-bit local relocations.
+        for type in [UInt32(MH_FILESET), UInt32(MH_EXECUTE)] {
+            let mixed = try rebases(type)
+            XCTAssertEqual(mixed.map(\.segmentOffset), [16, 24])
+            XCTAssertEqual(mixed.map(\.size), [4, 8])
+        }
+        // Other architectures and dynamic executables skip them.
+        let arm64 = try rebases(UInt32(MH_FILESET), cpu: CPU_TYPE_ARM64, subtype: CPU_SUBTYPE_ARM64_ALL)
+        XCTAssertEqual(arm64.map(\.segmentOffset), [24])
+        XCTAssertEqual(try rebases(UInt32(MH_EXECUTE), loadDylinker: true).map(\.segmentOffset), [24])
+    }
+
+    func testRebaseSizeFollowsType() {
+        func size(_ type: RebaseType, _ is64BitPointer: Bool) -> Int {
+            Rebase(type: type, segmentIndex: 0, segmentOffset: 0, is64BitPointer: is64BitPointer).size
+        }
+        XCTAssertEqual(size(.pointer, true), 8)
+        XCTAssertEqual(size(.pointer, false), 4)
+        XCTAssertEqual(size(.text_absolute32, true), 4)
+        XCTAssertEqual(size(.text_pcrel32, true), 4)
+    }
+
+    func testMixedWidthKernelRebaseBoundsUseSlotSize() throws {
+        func offsets(_ firstRecord: UInt64) throws -> [UInt] {
+            let data = fixture(
+                flags: UInt32(S_REGULAR),
+                localCount: 2,
+                fileType: UInt32(MH_FILESET),
+                firstRecord: firstRecord
+            )
+            return try MachOFile(data: data).classicRebases.map(\.segmentOffset)
+        }
+        // Only four bytes remain in __DATA: a 32-bit slot fits, a 64-bit slot does not.
+        XCTAssertEqual(try offsets(0x04000000_00000ffc), [0x18, 0xffc])
+        XCTAssertEqual(try offsets(0x06000000_00000ffc), [0x18])
+    }
+
+    func testLocalRelocationBaseUsesPreferredLoadAddress() throws {
+        func indices(_ fileType: UInt32, firstProtection: vm_prot_t) throws -> [Int] {
+            let data = fixture(
+                flags: UInt32(S_REGULAR),
+                localCount: 2,
+                fileType: fileType,
+                leadingSegments: [("__FIRST", firstProtection), ("__TEXT", VM_PROT_READ)]
+            )
+            return try MachOFile(data: data).classicRebases.map(\.segmentIndex)
+        }
+
+        XCTAssertEqual(try indices(UInt32(MH_BUNDLE), firstProtection: 0), [1, 1])
+        // Kexts use __TEXT even when an earlier segment is writable.
+        XCTAssertEqual(try indices(UInt32(MH_KEXT_BUNDLE), firstProtection: VM_PROT_WRITE), [1, 1])
+    }
+
+    func testClassicRebasesFollowDyldFixupFormat() throws {
+        func offsets(_ fileType: UInt32, _ command: LoadCommandType) throws -> [UInt] {
+            let data = fixture(
+                flags: UInt32(S_NON_LAZY_SYMBOL_POINTERS),
+                localCount: 2,
+                fileType: fileType,
+                fixupCommand: command
+            )
+            return try MachOFile(data: data).classicRebases.map(\.segmentOffset)
+        }
+        // dyld uses classic relocations only without opcode-based or chained fixups.
+        for command in [LoadCommandType.dyldInfo, .dyldInfoOnly, .dyldChainedFixups] {
+            XCTAssertEqual(try offsets(UInt32(MH_BUNDLE), command), [], "\(command)")
+        }
+        // Kernel collections can mix chained fixups with classic relocations.
+        XCTAssertEqual(try offsets(UInt32(MH_FILESET), .dyldChainedFixups), [0x10, 0x18, 0])
+    }
+
+    func testClassicIndirectRebasesSkipAbsoluteSlots() throws {
+        var data = fixture(flags: UInt32(S_LAZY_SYMBOL_POINTERS))
+        let local = UInt32(INDIRECT_SYMBOL_LOCAL)
+        withUnsafeBytes(of: local | UInt32(INDIRECT_SYMBOL_ABS)) {
+            data.replaceSubrange(0x2040 ..< 0x2044, with: $0)
+        }
+        withUnsafeBytes(of: local) { data.replaceSubrange(0x2044 ..< 0x2048, with: $0) }
+        let file = try MachOFile(data: data)
+        XCTAssertEqual(file.classicRebases.map { $0.address(in: file) }, [0x1_0000_1008])
+    }
+
+    func testEmptyRelocations() throws {
+        let data = fixture(flags: UInt32(S_NON_LAZY_SYMBOL_POINTERS))
+        let file = try MachOFile(data: data)
+        XCTAssertEqual(file.externalRelocations?.count, 0)
+        XCTAssertEqual(file.localRelocations?.count, 0)
+        data.withUnsafeBytes { bytes in
+            let image = MachOImage(ptr: bytes.baseAddress!.assumingMemoryBound(to: mach_header.self))
+            XCTAssertEqual(image.externalRelocations?.count, 0)
+            XCTAssertEqual(image.localRelocations?.count, 0)
+        }
+    }
+
+    func testLocalRelocationsOutsideLinkEdit() throws {
+        let data = fixture(flags: UInt32(S_NON_LAZY_SYMBOL_POINTERS), localCount: 3)
+        XCTAssertNil(try MachOFile(data: data).localRelocations)
+        data.withUnsafeBytes { bytes in
+            let image = MachOImage(ptr: bytes.baseAddress!.assumingMemoryBound(to: mach_header.self))
+            XCTAssertNil(image.localRelocations)
+        }
+    }
+
+    private func fixture(
+        flags: UInt32,
+        localCount: UInt32 = 0,
+        baseAddress: UInt64 = 0x1_0000_0000,
+        fileType: UInt32 = UInt32(MH_BUNDLE),
+        firstRecord: UInt64 = 0x06000001_00000010,
+        cpu: cpu_type_t = CPU_TYPE_X86_64,
+        subtype: cpu_subtype_t = CPU_SUBTYPE_X86_64_ALL,
+        loadDylinker: Bool = false,
+        fixupCommand: LoadCommandType? = nil,
+        leadingSegments: [(String, vm_prot_t)] = [("__TEXT", VM_PROT_READ), ("__DATA", VM_PROT_READ | VM_PROT_WRITE)]
+    ) -> Data {
         var data = Data(count: 0x3000)
         func store<T>(_ value: T, at offset: Int) {
             withUnsafeBytes(of: value) {
@@ -40,24 +359,49 @@ final class ClassicBindingTests: XCTestCase {
 
         var header = mach_header_64()
         header.magic = UInt32(MH_MAGIC_64)
-        header.cputype = CPU_TYPE_X86_64
-        header.cpusubtype = CPU_SUBTYPE_X86_64_ALL
-        header.filetype = UInt32(MH_BUNDLE)
+        header.cputype = cpu
+        header.cpusubtype = subtype
+        header.filetype = fileType
         header.ncmds = 5
         header.sizeofcmds = UInt32(3 * segmentSize + sectionSize + symbolCommandSize + dynamicSymbolCommandSize)
+        if loadDylinker {
+            var command = dylinker_command()
+            command.cmd = UInt32(LC_LOAD_DYLINKER)
+            command.cmdsize = 32
+            command.name.offset = UInt32(MemoryLayout<dylinker_command>.size)
+            let offset = MemoryLayout<mach_header_64>.size + Int(header.sizeofcmds)
+            store(command, at: offset)
+            let path = "/usr/lib/dyld".utf8
+            let start = offset + Int(command.name.offset)
+            data.replaceSubrange(start ..< start + path.count, with: path)
+            header.ncmds += 1
+            header.sizeofcmds += command.cmdsize
+        }
+        if let fixupCommand {
+            // An empty LC_DYLD_INFO(_ONLY) or LC_DYLD_CHAINED_FIXUPS only marks the fixup format.
+            let size = fixupCommand == .dyldChainedFixups
+                ? MemoryLayout<linkedit_data_command>.size
+                : MemoryLayout<dyld_info_command>.size
+            let offset = MemoryLayout<mach_header_64>.size + Int(header.sizeofcmds)
+            store(fixupCommand.rawValue, at: offset)
+            store(UInt32(size), at: offset + 4)
+            header.ncmds += 1
+            header.sizeofcmds += UInt32(size)
+        }
         store(header, at: 0)
 
         var commandOffset = MemoryLayout<mach_header_64>.size
-        for (index, name) in ["__TEXT", "__DATA", "__LINKEDIT"].enumerated() {
+        let segments = leadingSegments + [("__LINKEDIT", VM_PROT_READ)]
+        for (index, (name, protection)) in segments.enumerated() {
             var segment = segment_command_64()
             segment.cmd = UInt32(LC_SEGMENT_64)
             segment.cmdsize = UInt32(segmentSize + (index == 1 ? sectionSize : 0))
             withUnsafeMutableBytes(of: &segment.segname) { $0.copyBytes(from: name.utf8) }
-            segment.vmaddr = 0x1_0000_0000 + UInt64(index * 0x1000)
+            segment.vmaddr = baseAddress + UInt64(index * 0x1000)
             segment.vmsize = 0x1000
             segment.fileoff = UInt64(index * 0x1000)
             segment.filesize = 0x1000
-            segment.initprot = index == 1 ? VM_PROT_READ | VM_PROT_WRITE : VM_PROT_READ
+            segment.initprot = protection
             segment.maxprot = segment.initprot
             segment.nsects = index == 1 ? 1 : 0
             store(segment, at: commandOffset)
@@ -93,6 +437,15 @@ final class ClassicBindingTests: XCTestCase {
         dysymtab.nundefsym = 1
         dysymtab.indirectsymoff = 0x2040
         dysymtab.nindirectsyms = 2
+        if localCount > 0 {
+            dysymtab.locreloff = 0x2ff0
+            dysymtab.nlocrel = localCount
+            dysymtab.extreloff = 0x2fe8
+            dysymtab.nextrel = 1
+            store(UInt64(0x0e000000_00000020), at: 0x2fe8)
+            store(firstRecord, at: 0x2ff0)
+            store(UInt64(0x06000001_00000018), at: 0x2ff8)
+        }
         store(dysymtab, at: commandOffset + symbolCommandSize)
 
         var symbol = nlist_64()
@@ -101,5 +454,12 @@ final class ClassicBindingTests: XCTestCase {
         store(symbol, at: 0x2000)
         data.replaceSubrange(0x2020 ..< 0x2026, with: "\0_foo\0".utf8)
         return data
+    }
+}
+
+private extension Relocation {
+    func generalInfo(for cpu: CPUType) -> RelocationInfo? {
+        guard case let .general(info) = info(for: cpu) else { return nil }
+        return info
     }
 }

@@ -632,24 +632,36 @@ extension MachOFile {
 
 extension MachOFile {
     public var externalRelocations: DataSequence<Relocation>? {
-        guard let dysymtab = loadCommands.dysymtab else {
-            return nil
+        guard let dysymtab = loadCommands.dysymtab else { return nil }
+        return relocations(offset: dysymtab.extreloff, count: dysymtab.nextrel)
+    }
+
+    public var localRelocations: DataSequence<Relocation>? {
+        guard let dysymtab = loadCommands.dysymtab else { return nil }
+        return relocations(offset: dysymtab.locreloff, count: dysymtab.nlocrel)
+    }
+
+    private func relocations(offset: UInt32, count: UInt32) -> DataSequence<Relocation>? {
+        // An empty table may have offset zero, outside __LINKEDIT.
+        if count == 0 {
+            return .init(data: Data(), numberOfElements: 0)
         }
 
-        let offset: UInt64 = numericCast(dysymtab.extreloff)
-        let numberOfElements: Int = numericCast(dysymtab.nextrel)
-
-        guard var data = _readLinkEditData(
-            offset: numericCast(offset),
-            length: MemoryLayout<UInt64>.size * numberOfElements
-        ) else { return nil }
+        guard let offset = Int(exactly: offset),
+              let numberOfElements = Int(exactly: count) else { return nil }
+        let (length, overflow) = numberOfElements.multipliedReportingOverflow(
+            by: MemoryLayout<Relocation>.stride
+        )
+        guard !overflow,
+              var data = _readLinkEditData(offset: offset, length: length),
+              data.count == length else { return nil }
 
         if isSwapped {
             data.withUnsafeMutableBytes {
                 guard let baseAddress = $0.baseAddress else { return }
                 let ptr = baseAddress
                     .assumingMemoryBound(to: relocation_info.self)
-                swap_relocation_info(ptr, dysymtab.nextrel, NXHostByteOrder())
+                swap_relocation_info(ptr, count, NXHostByteOrder())
             }
         }
 
@@ -872,8 +884,10 @@ extension MachOFile {
             return nil
         }
 
-        let maxFileOffsetToCheck = text.fileOffset + linkedit.virtualMemoryAddress - text.virtualMemoryAddress
-        let isWithinFileRange: Bool = fileHandle.size >= maxFileOffsetToCheck
+        // Only cache images need the VM distance. Kernel filesets can have
+        // preferred addresses that do not fit in a signed Int.
+        let needsSeparateCache = isLoadedFromDyldCache &&
+            fileHandle.size < text.fileOffset + linkedit.virtualMemoryAddress - text.virtualMemoryAddress
 
         // 1) text.vmaddr < linkedit.vmaddr
         // 2) fileoff_diff <= vmaddr_diff
@@ -884,7 +898,7 @@ extension MachOFile {
 
         // The linkeditdata in iOS is stored together in a separate, independent cache.
         // (.0x.linkeditdata)
-        if isLoadedFromDyldCache && !isWithinFileRange {
+        if needsSeparateCache {
             let offset = offset - numericCast(linkedit.fileOffset)
             guard let fullCache = self.fullCache,
                   let fileOffset = fullCache.fileOffset(

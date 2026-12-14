@@ -32,6 +32,8 @@ extension RelocationInfo {
         layout.r_extern != 0
     }
 
+    /// Tests the raw R_SCATTERED bit, which can also be the sign of r_address.
+    @available(*, deprecated, message: "Use Relocation.isScattered(for:) with the Mach-O CPU type.")
     public var isScattered: Bool {
         UInt32(bitPattern: layout.r_address) & R_SCATTERED != 0
     }
