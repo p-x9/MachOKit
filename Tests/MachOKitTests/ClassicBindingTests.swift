@@ -77,7 +77,11 @@ final class ClassicBindingTests: XCTestCase {
         let relocation = Relocation(rawValue: 0x06000000_a4000010)
         XCTAssertTrue(relocation.isScattered(for: .any))
         XCTAssertTrue(relocation.isScattered(for: .i386))
+        XCTAssertTrue(relocation.isScattered(for: .arm))
+        XCTAssertTrue(relocation.isScattered(for: .powerpc64))
         XCTAssertFalse(relocation.isScattered(for: .x86_64))
+        XCTAssertFalse(relocation.isScattered(for: .arm64))
+        XCTAssertFalse(relocation.isScattered(for: .arm64_32))
         guard case .scattered = relocation.info(for: .any),
               case let .scattered(scattered) = relocation.info(for: .i386),
               case let .general(general) = relocation.info(for: .x86_64) else {

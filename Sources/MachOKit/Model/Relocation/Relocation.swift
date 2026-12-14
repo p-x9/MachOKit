@@ -29,10 +29,17 @@ public struct Relocation: Sendable {
         info(for: .any)
     }
 
-    /// On x86_64 the high bit can be the sign of r_address.
+    /// Returns whether the record uses the scattered relocation format for this CPU.
     public func isScattered(for cpuType: CPUType) -> Bool {
-        // https://github.com/apple-oss-distributions/cctools/blob/e0d56624eca2a76c2ace4c21850df9e666de4ca5/otool/ofile_print.c#L7270-L7275
-        cpuType != .x86_64 && UInt32(bitPattern: layout.r_address) & R_SCATTERED != 0
+        switch cpuType {
+        case .x86_64, .arm64, .arm64_32:
+            // These architectures do not use scattered relocations.
+            // https://github.com/apple-oss-distributions/cctools/blob/e0d56624eca2a76c2ace4c21850df9e666de4ca5/include/mach-o/x86_64/reloc.h#L28-L29
+            // https://github.com/apple-oss-distributions/cctools/blob/e0d56624eca2a76c2ace4c21850df9e666de4ca5/include/mach-o/arm64/reloc.h#L28-L69
+            return false
+        default:
+            return UInt32(bitPattern: layout.r_address) & R_SCATTERED != 0
+        }
     }
 
     /// Decodes the record for the Mach-O CPU type.
