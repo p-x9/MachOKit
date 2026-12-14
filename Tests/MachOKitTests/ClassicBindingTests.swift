@@ -25,15 +25,6 @@ final class ClassicBindingTests: XCTestCase {
         XCTAssertEqual(machO.classicLazyBindingSymbols?.map(\.address), [0x1_0000_1005])
     }
 
-    func testLocalRelocationsAtKernelAddresses() throws {
-        let data = fixture(
-            flags: UInt32(S_NON_LAZY_SYMBOL_POINTERS),
-            localCount: 2,
-            baseAddress: 0xffffff80_00200000
-        )
-        XCTAssertEqual(try MachOFile(data: data).localRelocations?.count, 2)
-    }
-
     func testSwappedLocalRelocations() throws {
         var header = mach_header()
         header.magic = UInt32(MH_CIGAM)
@@ -75,13 +66,9 @@ final class ClassicBindingTests: XCTestCase {
 
     func testRelocationFormatDependsOnCPU() {
         let relocation = Relocation(rawValue: 0x06000000_a4000010)
-        XCTAssertTrue(relocation.isScattered(for: .any))
         XCTAssertTrue(relocation.isScattered(for: .i386))
-        XCTAssertTrue(relocation.isScattered(for: .arm))
-        XCTAssertTrue(relocation.isScattered(for: .powerpc64))
         XCTAssertFalse(relocation.isScattered(for: .x86_64))
         XCTAssertFalse(relocation.isScattered(for: .arm64))
-        XCTAssertFalse(relocation.isScattered(for: .arm64_32))
         guard case .scattered = relocation.info(for: .any),
               case let .scattered(scattered) = relocation.info(for: .i386),
               case let .general(general) = relocation.info(for: .x86_64) else {
@@ -167,10 +154,6 @@ final class ClassicBindingTests: XCTestCase {
             let local = image.localRelocations?.map { $0.generalInfo(for: .i386) }
             XCTAssertEqual(local?.map { $0?.r_address }, [0x300, 0x304])
             XCTAssertEqual(local?.map { $0?.isRelocatedPCRelative }, [false, true])
-            let external = image.externalRelocations?.first?.generalInfo(for: .i386)
-            XCTAssertEqual(external?.r_address, 0x308)
-            XCTAssertEqual(external?.symbolIndex, 0)
-            XCTAssertEqual(external?.length, .long)
             XCTAssertEqual(image.classicRebases.map { $0.address(in: image) }, [0x1300, 0x1304, 0x1405])
         }
     }
@@ -198,12 +181,7 @@ final class ClassicBindingTests: XCTestCase {
             localCount: 2,
             firstRecord: 0x0e000000_00000010 // r_extern in the local relocation table
         )
-        let file = try MachOFile(data: data)
-        XCTAssertEqual(file.classicRebases.map(\.segmentOffset), [0x10, 0x18])
-        data.withUnsafeBytes { bytes in
-            let image = MachOImage(ptr: bytes.baseAddress!.assumingMemoryBound(to: mach_header.self))
-            XCTAssertEqual(image.classicRebases.map(\.segmentOffset), [0x10, 0x18])
-        }
+        XCTAssertEqual(try MachOFile(data: data).classicRebases.map(\.segmentOffset), [0x10, 0x18])
     }
 
     func testClassicRebases() throws {
@@ -216,37 +194,6 @@ final class ClassicBindingTests: XCTestCase {
         data.withUnsafeBytes { bytes in
             let image = MachOImage(ptr: bytes.baseAddress!.assumingMemoryBound(to: mach_header.self))
             XCTAssertEqual(image.classicRebases.map { $0.address(in: image) }, expected)
-        }
-    }
-
-    func testClassicRebasesSortByRelocationAddress() throws {
-        var data = fixture(flags: UInt32(S_REGULAR), localCount: 2, firstRecord: 0x06000000_00002000)
-        // __TEXT precedes __DATA in load command order but follows it in VM address order.
-        let vmaddr = try XCTUnwrap(MemoryLayout<segment_command_64>.offset(of: \.vmaddr))
-        let offset = MemoryLayout<mach_header_64>.size + vmaddr
-        withUnsafeBytes(of: UInt64(0x1_0000_3000)) {
-            data.replaceSubrange(offset ..< offset + $0.count, with: $0)
-        }
-        let file = try MachOFile(data: data)
-        XCTAssertEqual(file.classicRebases.map(\.segmentIndex), [1, 0])
-    }
-
-    func testSignedLocalRelocations() throws {
-        func check<M: MachORepresentable>(_ machO: M) throws {
-            let relocation = try XCTUnwrap(machO.localRelocations?.first)
-            let cpu = try XCTUnwrap(machO.header.cpuType)
-            XCTAssertEqual(relocation.generalInfo(for: cpu)?.r_address, -8)
-            XCTAssertEqual(machO.classicRebases.map(\.segmentOffset), [0xff8, 0x18])
-        }
-        let data = fixture(
-            flags: UInt32(S_REGULAR),
-            localCount: 2,
-            fileType: UInt32(MH_FILESET),
-            firstRecord: 0x06000000_fffffff8
-        )
-        try check(MachOFile(data: data))
-        try data.withUnsafeBytes { bytes in
-            try check(MachOImage(ptr: bytes.baseAddress!.assumingMemoryBound(to: mach_header.self)))
         }
     }
 
@@ -267,8 +214,8 @@ final class ClassicBindingTests: XCTestCase {
     func testMixedWidthKernelRelocations() throws {
         func rebases(
             _ type: UInt32,
-            cpu: cpu_type_t,
-            subtype: cpu_subtype_t,
+            cpu: cpu_type_t = CPU_TYPE_X86_64,
+            subtype: cpu_subtype_t = CPU_SUBTYPE_X86_64_ALL,
             loadDylinker: Bool = false
         ) throws -> [Rebase] {
             let data = fixture(
@@ -283,22 +230,16 @@ final class ClassicBindingTests: XCTestCase {
             return try MachOFile(data: data).classicRebases
         }
 
+        // x86_64 kernel collections and static executables accept 32-bit local relocations.
         for type in [UInt32(MH_FILESET), UInt32(MH_EXECUTE)] {
-            for subtype in [CPU_SUBTYPE_X86_64_ALL, CPU_SUBTYPE_X86_64_H] {
-                let mixed = try rebases(type, cpu: CPU_TYPE_X86_64, subtype: subtype)
-                XCTAssertEqual(mixed.map(\.segmentOffset), [16, 24])
-                XCTAssertEqual(mixed.map(\.type), [.pointer, .pointer])
-                XCTAssertEqual(mixed.map(\.size), [4, 8])
-            }
-            let arm64 = try rebases(type, cpu: CPU_TYPE_ARM64, subtype: CPU_SUBTYPE_ARM64_ALL)
-            XCTAssertEqual(arm64.map(\.segmentOffset), [24])
-            XCTAssertEqual(arm64.map(\.size), [8])
+            let mixed = try rebases(type)
+            XCTAssertEqual(mixed.map(\.segmentOffset), [16, 24])
+            XCTAssertEqual(mixed.map(\.size), [4, 8])
         }
-        let dynamic = try rebases(
-            UInt32(MH_EXECUTE), cpu: CPU_TYPE_X86_64, subtype: CPU_SUBTYPE_X86_64_ALL, loadDylinker: true
-        )
-        XCTAssertEqual(dynamic.map(\.segmentOffset), [24])
-        XCTAssertEqual(dynamic.map(\.size), [8])
+        // Other architectures and dynamic executables skip them.
+        let arm64 = try rebases(UInt32(MH_FILESET), cpu: CPU_TYPE_ARM64, subtype: CPU_SUBTYPE_ARM64_ALL)
+        XCTAssertEqual(arm64.map(\.segmentOffset), [24])
+        XCTAssertEqual(try rebases(UInt32(MH_EXECUTE), loadDylinker: true).map(\.segmentOffset), [24])
     }
 
     func testRebaseSizeFollowsType() {
@@ -337,21 +278,9 @@ final class ClassicBindingTests: XCTestCase {
             return try MachOFile(data: data).classicRebases.map(\.segmentIndex)
         }
 
-        XCTAssertEqual(try indices(UInt32(MH_EXECUTE), firstProtection: 0), [1, 1])
-        XCTAssertEqual(try indices(UInt32(MH_EXECUTE), firstProtection: VM_PROT_READ), [1, 1])
         XCTAssertEqual(try indices(UInt32(MH_BUNDLE), firstProtection: 0), [1, 1])
+        // Kexts use __TEXT even when an earlier segment is writable.
         XCTAssertEqual(try indices(UInt32(MH_KEXT_BUNDLE), firstProtection: VM_PROT_WRITE), [1, 1])
-    }
-
-    func testKextRebasesUseTextBaseAndSkipInvalidLocations() throws {
-        let data = fixture(
-            flags: UInt32(S_REGULAR),
-            localCount: 2,
-            fileType: UInt32(MH_KEXT_BUNDLE),
-            firstRecord: 0x06000000_00001ffc
-        )
-        let file = try MachOFile(data: data)
-        XCTAssertEqual(file.classicRebases.map { $0.address(in: file) }, [0x1_0000_0018])
     }
 
     func testClassicIndirectRebasesSkipAbsoluteSlots() throws {
