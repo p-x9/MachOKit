@@ -996,15 +996,10 @@ extension MachORepresentable where IndirectSymbols.Index == Int {
                 // https://github.com/apple-oss-distributions/ld64/blob/59a99ab60399c5e6c49e6945a9e1049c42b71135/src/other/dyldinfo.cpp#L2542-L2545
                 var addend: Int64 = 0
                 if info.layout.r_type == 0 {
+                    // Like dyld, read 8 bytes for r_length 3 and 4 bytes, zero-extended, otherwise.
+                    // https://github.com/apple-oss-distributions/dyld/blob/fd8d0c4d52320ebf64db34f3cb280310d905c5ae/common/MachOAnalyzer.cpp#L1768
                     let raw = addendLoader(address)
-                    // A pointer narrower than 64 bits is zero-extended, as in ld64.
-                    switch info.length {
-                    case .quad: addend = raw
-                    case .long: addend = Int64(UInt32(truncatingIfNeeded: raw))
-                    case .word: addend = Int64(UInt16(truncatingIfNeeded: raw))
-                    case .byte: addend = Int64(UInt8(truncatingIfNeeded: raw))
-                    case nil: addend = 0
-                    }
+                    addend = info.length == .quad ? raw : Int64(UInt32(truncatingIfNeeded: raw))
                 }
                 if header.flags.contains(.prebound) {
                     addend -= numericCast(symbol.offset)
