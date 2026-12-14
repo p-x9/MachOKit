@@ -124,16 +124,17 @@ final class MachOPrintTests: XCTestCase {
             return
         }
         let symbols = machO.symbols
+        let cpu = machO.header.cpuType ?? .any
         for relocation in relocations {
             print("--")
-            switch relocation.info(for: machO.header.cpuType ?? .any) {
+            print("isScattered:", relocation.isScattered(for: cpu))
+            switch relocation.info(for: cpu) {
             case let .general(info):
                 print("Offset:", "0x" + String(info.r_address, radix: 16))
                 if let length = info.length {
                     print("Length:", length)
                 }
                 print("isExternal:", info.isExternal)
-                print("isScatted:", info.isScattered)
                 print("pcRelative:", info.isRelocatedPCRelative)
                 if let symbolIndex = info.symbolIndex {
                     print("SymbolIndex:", symbolIndex)
@@ -142,8 +143,7 @@ final class MachOPrintTests: XCTestCase {
                 if let sectionOrdinal = info.sectionOrdinal {
                     print("SectionOrdinal:", sectionOrdinal)
                 }
-                if let cpuType = machO.header.cpuType,
-                   let type = info.type(for: cpuType) {
+                if let type = info.type(for: cpu) {
                     print("Type:", type)
                 }
             case let .scattered(info):
@@ -151,10 +151,8 @@ final class MachOPrintTests: XCTestCase {
                 if let length = info.length {
                     print("Length:", length)
                 }
-                print("isScatted:", info.isScattered)
                 print("pcRelative:", info.isRelocatedPCRelative)
-                if let cpuType = machO.header.cpuType,
-                   let type = info.type(for: cpuType) {
+                if let type = info.type(for: cpu) {
                     print("Type:", type)
                 }
                 print("Value:", "0x" + String(info.r_value, radix: 16))

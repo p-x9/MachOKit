@@ -14,7 +14,8 @@ public struct Relocation: Sendable {
         case scattered(ScatteredRelocationInfo)
     }
 
-    public let _data: UInt64
+    // Keep the four-byte alignment of Mach-O relocation tables on 64-bit hosts.
+    private let layout: relocation_info
 
     /// Tests the raw R_SCATTERED bit.
     @available(*, deprecated, message: "Use isScattered(for:) with the Mach-O CPU type.")
@@ -31,23 +32,21 @@ public struct Relocation: Sendable {
     /// On x86_64 the high bit can be the sign of r_address.
     public func isScattered(for cpuType: CPUType) -> Bool {
         // https://github.com/apple-oss-distributions/cctools/blob/e0d56624eca2a76c2ace4c21850df9e666de4ca5/otool/ofile_print.c#L7270-L7275
-        cpuType != .x86_64 && _data & UInt64(R_SCATTERED) != 0
+        cpuType != .x86_64 && UInt32(bitPattern: layout.r_address) & R_SCATTERED != 0
     }
 
     /// Decodes the record for the Mach-O CPU type.
     public func info(for cpuType: CPUType) -> Info {
-        withUnsafeBytes(of: _data) { bytes in
-            if isScattered(for: cpuType) {
-                return .scattered(bytes.load(as: ScatteredRelocationInfo.self))
-            }
-            return .general(bytes.load(as: RelocationInfo.self))
+        if isScattered(for: cpuType) {
+            return .scattered(.init(layout: autoBitCast(layout)))
         }
+        return .general(.init(layout: layout))
     }
 }
 
 extension Relocation {
     /// Creates a relocation from its raw record bits.
     public init(rawValue: UInt64) {
-        self._data = rawValue
+        self.layout = autoBitCast(rawValue)
     }
 }

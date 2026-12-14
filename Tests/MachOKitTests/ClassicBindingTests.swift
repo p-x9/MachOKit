@@ -50,15 +50,21 @@ final class ClassicBindingTests: XCTestCase {
         var data = withUnsafeBytes(of: header) { Data($0) }
         withUnsafeBytes(of: command) { data.append(contentsOf: $0) }
         data.append(contentsOf: [0, 0, 0, 0x10, 0, 0, 0, 0])
-        XCTAssertEqual(try MachOFile(data: data).localRelocations?.first?._data, 0x10)
+        let file = try MachOFile(data: data)
+        XCTAssertEqual(file.localRelocations?.first?.generalInfo(for: .any)?.r_address, 0x10)
     }
 
     func testLocalRelocations() throws {
         func check<M: MachORepresentable>(_ machO: M) {
-            let local: M.Relocations? = machO.localRelocations
-            let external: M.Relocations? = machO.externalRelocations
-            XCTAssertEqual(local?.map(\._data), [0x06000001_00000010, 0x06000001_00000018])
-            XCTAssertEqual(external?.map(\._data), [0x0e000000_00000020])
+            let cpu = machO.header.cpuType ?? .any
+            let local = machO.localRelocations?.map { $0.generalInfo(for: cpu) }
+            let external = machO.externalRelocations?.map { $0.generalInfo(for: cpu) }
+            XCTAssertEqual(local?.map { $0?.r_address }, [0x10, 0x18])
+            XCTAssertEqual(local?.map { $0?.sectionOrdinal }, [1, 1])
+            XCTAssertEqual(local?.map { $0?.length }, [.quad, .quad])
+            XCTAssertEqual(external?.map { $0?.r_address }, [0x20])
+            XCTAssertEqual(external?.map { $0?.symbolIndex }, [0])
+            XCTAssertEqual(external?.map { $0?.length }, [.quad])
         }
         let data = fixture(flags: UInt32(S_NON_LAZY_SYMBOL_POINTERS), localCount: 2)
         check(try MachOFile(data: data))
@@ -112,16 +118,31 @@ final class ClassicBindingTests: XCTestCase {
         var command = dysymtab_command()
         command.cmd = UInt32(LC_DYSYMTAB)
         command.cmdsize = UInt32(MemoryLayout<dysymtab_command>.size)
-        command.locreloff = 0x1000
+        // i386 relocation tables can start on a four-byte boundary.
+        command.locreloff = 0x1004
         command.nlocrel = 2
+        command.extreloff = 0x1014
+        command.nextrel = 1
         append(command)
-        offset = 0x1000
+        offset = Int(command.locreloff)
         append(UInt64(0x04000001_00000300))
         append(UInt64(0x05000001_00000304)) // PC-relative
+        append(UInt64(0x0c000000_00000308))
         let file = try MachOFile(data: data)
         let rebases = file.classicRebases
         XCTAssertEqual(rebases.map { $0.address(in: file) }, [0x1300, 0x1304])
         XCTAssertEqual(rebases.map(\.type), [.text_absolute32, .text_absolute32])
+        data.withUnsafeBytes { bytes in
+            let image = MachOImage(ptr: bytes.baseAddress!.assumingMemoryBound(to: mach_header.self))
+            let local = image.localRelocations?.map { $0.generalInfo(for: .i386) }
+            XCTAssertEqual(local?.map { $0?.r_address }, [0x300, 0x304])
+            XCTAssertEqual(local?.map { $0?.isRelocatedPCRelative }, [false, true])
+            let external = image.externalRelocations?.first?.generalInfo(for: .i386)
+            XCTAssertEqual(external?.r_address, 0x308)
+            XCTAssertEqual(external?.symbolIndex, 0)
+            XCTAssertEqual(external?.length, .long)
+            XCTAssertEqual(image.classicRebases.map { $0.address(in: image) }, [0x1300, 0x1304])
+        }
     }
 
     func testClassicRebasesUseLocalTableRegardlessOfExternBit() throws {
@@ -166,10 +187,7 @@ final class ClassicBindingTests: XCTestCase {
         func check<M: MachORepresentable>(_ machO: M) throws {
             let relocation = try XCTUnwrap(machO.localRelocations?.first)
             let cpu = try XCTUnwrap(machO.header.cpuType)
-            guard case let .general(info) = relocation.info(for: cpu) else {
-                return XCTFail("Expected a signed kernel relocation")
-            }
-            XCTAssertEqual(info.layout.r_address, -8)
+            XCTAssertEqual(relocation.generalInfo(for: cpu)?.r_address, -8)
             XCTAssertEqual(machO.classicRebases.map(\.segmentOffset), [0xff8, 0x18])
         }
         let data = fixture(
@@ -404,5 +422,12 @@ final class ClassicBindingTests: XCTestCase {
         store(symbol, at: 0x2000)
         data.replaceSubrange(0x2020 ..< 0x2026, with: "\0_foo\0".utf8)
         return data
+    }
+}
+
+private extension Relocation {
+    func generalInfo(for cpu: CPUType) -> RelocationInfo? {
+        guard case let .general(info) = info(for: cpu) else { return nil }
+        return info
     }
 }
