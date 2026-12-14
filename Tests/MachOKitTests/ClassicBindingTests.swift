@@ -341,8 +341,11 @@ final class ClassicBindingTests: XCTestCase {
         XCTAssertEqual(file.classicRebases.map { $0.address(in: file) }, [0x1_0000_1008])
     }
 
-    func testEmptyImageRelocations() {
+    func testEmptyRelocations() throws {
         let data = fixture(flags: UInt32(S_NON_LAZY_SYMBOL_POINTERS))
+        let file = try MachOFile(data: data)
+        XCTAssertEqual(file.externalRelocations?.count, 0)
+        XCTAssertEqual(file.localRelocations?.count, 0)
         data.withUnsafeBytes { bytes in
             let image = MachOImage(ptr: bytes.baseAddress!.assumingMemoryBound(to: mach_header.self))
             XCTAssertEqual(image.externalRelocations?.count, 0)

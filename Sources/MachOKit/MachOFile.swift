@@ -607,6 +607,11 @@ extension MachOFile {
     }
 
     private func relocations(offset: UInt32, count: UInt32) -> DataSequence<Relocation>? {
+        // An empty table may have offset zero, outside __LINKEDIT.
+        if count == 0 {
+            return .init(data: Data(), numberOfElements: 0)
+        }
+
         guard let offset = Int(exactly: offset),
               let numberOfElements = Int(exactly: count) else { return nil }
         let (length, overflow) = numberOfElements.multipliedReportingOverflow(
