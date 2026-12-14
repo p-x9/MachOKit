@@ -151,7 +151,7 @@ final class MachOFilePrintTests: XCTestCase {
             let relocations = section.relocations(in: machO)
             for relocation in relocations {
                 print("--")
-                switch relocation.info {
+                switch relocation.info(for: machO.header.cpuType ?? .any) {
                 case let .general(info):
                     print("Offset:", "0x" + String(info.r_address, radix: 16))
                     if let length = info.length {
@@ -195,7 +195,7 @@ final class MachOFilePrintTests: XCTestCase {
         let symbols = machO.symbols
         for relocation in relocations {
             print("--")
-            switch relocation.info {
+            switch relocation.info(for: machO.header.cpuType ?? .any) {
             case let .general(info):
                 print("Offset:", "0x" + String(info.r_address, radix: 16))
                 if let length = info.length {

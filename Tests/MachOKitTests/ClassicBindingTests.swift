@@ -67,6 +67,20 @@ final class ClassicBindingTests: XCTestCase {
         }
     }
 
+    func testRelocationFormatDependsOnCPU() {
+        let relocation = Relocation(rawValue: 0x06000000_a4000010)
+        XCTAssertTrue(relocation.isScattered(for: .any))
+        XCTAssertTrue(relocation.isScattered(for: .i386))
+        XCTAssertFalse(relocation.isScattered(for: .x86_64))
+        guard case .scattered = relocation.info(for: .any),
+              case let .scattered(scattered) = relocation.info(for: .i386),
+              case let .general(general) = relocation.info(for: .x86_64) else {
+            return XCTFail("Expected different relocation formats for the same record")
+        }
+        XCTAssertEqual(scattered.layout.r_address, 0x10)
+        XCTAssertEqual(general.layout.r_address, Int32(bitPattern: 0xa4000010))
+    }
+
     func testI386ExecutableLocalRebase() throws {
         var data = Data(count: 0x2000)
         var offset = 0
@@ -146,6 +160,28 @@ final class ClassicBindingTests: XCTestCase {
         }
         let file = try MachOFile(data: data)
         XCTAssertEqual(file.classicRebases.map(\.segmentIndex), [1, 0])
+    }
+
+    func testSignedLocalRelocations() throws {
+        func check<M: MachORepresentable>(_ machO: M) throws {
+            let relocation = try XCTUnwrap(machO.localRelocations?.first)
+            let cpu = try XCTUnwrap(machO.header.cpuType)
+            guard case let .general(info) = relocation.info(for: cpu) else {
+                return XCTFail("Expected a signed kernel relocation")
+            }
+            XCTAssertEqual(info.layout.r_address, -8)
+            XCTAssertEqual(machO.classicRebases.map(\.segmentOffset), [0xff8, 0x18])
+        }
+        let data = fixture(
+            flags: UInt32(S_REGULAR),
+            localCount: 2,
+            fileType: UInt32(MH_FILESET),
+            firstRecord: 0x06000000_fffffff8
+        )
+        try check(MachOFile(data: data))
+        try data.withUnsafeBytes { bytes in
+            try check(MachOImage(ptr: bytes.baseAddress!.assumingMemoryBound(to: mach_header.self)))
+        }
     }
 
     func testClassicRebasesWithSignedKernelOffsets() throws {

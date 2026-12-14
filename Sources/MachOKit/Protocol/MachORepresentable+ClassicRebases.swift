@@ -43,8 +43,7 @@ extension MachORepresentable {
             var relocs: [RelocationInfo] = []
             relocs.reserveCapacity(localRelocations.count)
             for relocation in localRelocations {
-                guard is64Bit || !relocation.isScattered else { continue }
-                let info = relocation.generalInfo
+                guard case let .general(info) = relocation.info(for: cpu ?? .any) else { continue }
                 // dyld checks r_length and r_type here, regardless of r_extern and r_pcrel.
                 // https://github.com/apple-oss-distributions/dyld/blob/fd8d0c4d52320ebf64db34f3cb280310d905c5ae/common/MachOAnalyzer.cpp#L1043-L1059
                 guard info.layout.r_type == 0,

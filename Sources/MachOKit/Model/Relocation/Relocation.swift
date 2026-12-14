@@ -16,30 +16,32 @@ public struct Relocation: Sendable {
 
     public let _data: UInt64
 
+    /// Tests the raw R_SCATTERED bit.
+    @available(*, deprecated, message: "Use isScattered(for:) with the Mach-O CPU type.")
     public var isScattered: Bool {
-        _data & UInt64(R_SCATTERED) != 0
+        isScattered(for: .any)
     }
 
+    /// Decodes the record using only R_SCATTERED.
+    @available(*, deprecated, message: "Use info(for:) with the Mach-O CPU type.")
     public var info: Info {
-        var buffer = _data
-        if isScattered {
-            let info: ScatteredRelocationInfo = withUnsafePointer(
-                to: &buffer, {
-                    let ptr = UnsafeRawPointer($0)
-                    return ptr.autoBoundPointee()
-                }
-            )
-            return .scattered(info)
-        } else {
-            return .general(generalInfo)
-        }
+        info(for: .any)
     }
-}
 
-extension Relocation {
-    // In 64-bit kernel filesets the high bit can be the sign of r_address.
-    internal var generalInfo: RelocationInfo {
-        withUnsafeBytes(of: _data) { $0.load(as: RelocationInfo.self) }
+    /// On x86_64 the high bit can be the sign of r_address.
+    public func isScattered(for cpuType: CPUType) -> Bool {
+        // https://github.com/apple-oss-distributions/cctools/blob/e0d56624eca2a76c2ace4c21850df9e666de4ca5/otool/ofile_print.c#L7270-L7275
+        cpuType != .x86_64 && _data & UInt64(R_SCATTERED) != 0
+    }
+
+    /// Decodes the record for the Mach-O CPU type.
+    public func info(for cpuType: CPUType) -> Info {
+        withUnsafeBytes(of: _data) { bytes in
+            if isScattered(for: cpuType) {
+                return .scattered(bytes.load(as: ScatteredRelocationInfo.self))
+            }
+            return .general(bytes.load(as: RelocationInfo.self))
+        }
     }
 }
 

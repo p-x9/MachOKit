@@ -933,7 +933,8 @@ extension MachORepresentable where IndirectSymbols.Index == Int {
         // external relocations lack a base; indirect symbols are independent.
         if let extRelocBase, let externalRelocations {
             for relocation in externalRelocations {
-                guard case let .general(info) = relocation.info else { continue }
+                // Preserve the high-bit check until bind addresses support signed offsets.
+                guard case let .general(info) = relocation.info(for: .any) else { continue }
                 guard let symbolIndex = info.symbolIndex,
                       0 <= symbolIndex && symbolIndex < symbols.count else {
                     continue
