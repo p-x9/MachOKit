@@ -288,7 +288,6 @@ final class ClassicBindingTests: XCTestCase {
                 let mixed = try rebases(type, cpu: CPU_TYPE_X86_64, subtype: subtype)
                 XCTAssertEqual(mixed.map(\.segmentOffset), [16, 24])
                 XCTAssertEqual(mixed.map(\.type), [.pointer, .pointer])
-                XCTAssertEqual(mixed.map(\.is64BitPointer), [false, true])
                 XCTAssertEqual(mixed.map(\.size), [4, 8])
             }
             let arm64 = try rebases(type, cpu: CPU_TYPE_ARM64, subtype: CPU_SUBTYPE_ARM64_ALL)
@@ -300,6 +299,16 @@ final class ClassicBindingTests: XCTestCase {
         )
         XCTAssertEqual(dynamic.map(\.segmentOffset), [24])
         XCTAssertEqual(dynamic.map(\.size), [8])
+    }
+
+    func testRebaseSizeFollowsType() {
+        func size(_ type: RebaseType, _ is64BitPointer: Bool) -> Int {
+            Rebase(type: type, segmentIndex: 0, segmentOffset: 0, is64BitPointer: is64BitPointer).size
+        }
+        XCTAssertEqual(size(.pointer, true), 8)
+        XCTAssertEqual(size(.pointer, false), 4)
+        XCTAssertEqual(size(.text_absolute32, true), 4)
+        XCTAssertEqual(size(.text_pcrel32, true), 4)
     }
 
     func testMixedWidthKernelRebaseBoundsUseSlotSize() throws {
