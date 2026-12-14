@@ -47,6 +47,17 @@ final class ClassicBindingTests: XCTestCase {
         XCTAssertEqual(try MachOFile(data: fileset).classicBindingSymbols?.count, 0)
     }
 
+    func testClassicBindsAtKernelAddresses() throws {
+        let base: UInt64 = 0xffffff80_00200000
+        // Covers the external relocation base and indirect slots. External relocation
+        // records are left out: their addends go through `fileOffset(of:)`, which still
+        // reads `SegmentCommandProtocol.virtualMemoryAddress` as `Int`.
+        let pointers = fixture(flags: UInt32(S_NON_LAZY_SYMBOL_POINTERS), baseAddress: base)
+        XCTAssertEqual(try MachOFile(data: pointers).classicBindingSymbols?.map(\.address), [UInt(base + 0x1008)])
+        let stubs = fixture(flags: UInt32(S_SYMBOL_STUBS | S_ATTR_SELF_MODIFYING_CODE), baseAddress: base)
+        XCTAssertEqual(try MachOFile(data: stubs).classicLazyBindingSymbols?.map(\.address), [UInt(base + 0x1005)])
+    }
+
     func testSwappedLocalRelocations() throws {
         var header = mach_header()
         header.magic = UInt32(MH_CIGAM)

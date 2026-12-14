@@ -903,12 +903,14 @@ extension MachORepresentable where IndirectSymbols.Index == Int {
                           0 <= index && index < symbols.count else {
                         continue
                     }
-                    let pointerSize = is64Bit ? 8 : 4
-                    let address = section.address + pointerSize * i
+                    let pointerSize: UInt64 = is64Bit ? 8 : 4
+                    guard let address = _classicBindAddress(in: section, offset: pointerSize * UInt64(i)) else {
+                        continue
+                    }
                     result.append(
                         .init(
                             type: .pointer,
-                            address: numericCast(address),
+                            address: address,
                             symbolIndex: index,
                             addend: 0
                         )
@@ -927,11 +929,13 @@ extension MachORepresentable where IndirectSymbols.Index == Int {
                           0 <= index && index < symbols.count else {
                         continue
                     }
-                    let address = section.address + 5 * i
+                    guard let address = _classicBindAddress(in: section, offset: 5 * UInt64(i)) else {
+                        continue
+                    }
                     result.append(
                         .init(
                             type: .pointer,
-                            address: numericCast(address),
+                            address: address,
                             symbolIndex: index,
                             addend: 0
                         )
@@ -954,13 +958,14 @@ extension MachORepresentable where IndirectSymbols.Index == Int {
             return nil
         }
         // https://github.com/apple-oss-distributions/ld64/blob/59a99ab60399c5e6c49e6945a9e1049c42b71135/src/other/dyldinfo.cpp#L2199
-        let extRelocBase: Int? = if header.cpuType == .x86_64 {
+        // Use full-width addresses: kernel images live above Int.max.
+        let extRelocBase: UInt64? = if header.cpuType == .x86_64 {
             if header.fileType == .kextBundle {
-                text.virtualMemoryAddress
+                text.virtualMemoryRange?.lowerBound
             } else {
                 segments.first(
                     where: { $0.initialProtection.contains(.write) }
-                )?.virtualMemoryAddress
+                )?.virtualMemoryRange?.lowerBound
             }
         } else { 0 }
 
@@ -982,7 +987,9 @@ extension MachORepresentable where IndirectSymbols.Index == Int {
                       let type = info.type(for: cpu) else {
                     continue
                 }
-                let address: UInt64 = numericCast(info.r_address) + numericCast(extRelocBase)
+                guard let offset = UInt64(exactly: info.r_address) else { continue }
+                let (address, overflow) = extRelocBase.addingReportingOverflow(offset)
+                guard !overflow, let bindAddress = UInt(exactly: address) else { continue }
                 var addend: Int64 = addendLoader(address)
                 let symbol = symbols[AnyIndex(symbolIndex)]
                 if info.layout.r_type == 0 /* GENERIC_RELOC_VANILLA (pointer)*/ {
@@ -994,7 +1001,7 @@ extension MachORepresentable where IndirectSymbols.Index == Int {
                 result.append(
                     .init(
                         type: .relocation(type),
-                        address: numericCast(address),
+                        address: bindAddress,
                         symbolIndex: symbolIndex,
                         addend: numericCast(addend)
                     )
@@ -1017,12 +1024,14 @@ extension MachORepresentable where IndirectSymbols.Index == Int {
                           0 <= index && index < symbols.count else {
                         continue
                     }
-                    let pointerSize = is64Bit ? 8 : 4
-                    let address = section.address + pointerSize * i
+                    let pointerSize: UInt64 = is64Bit ? 8 : 4
+                    guard let address = _classicBindAddress(in: section, offset: pointerSize * UInt64(i)) else {
+                        continue
+                    }
                     result.append(
                         .init(
                             type: .pointer,
-                            address: numericCast(address),
+                            address: address,
                             symbolIndex: index,
                             addend: 0
                         )
@@ -1032,6 +1041,16 @@ extension MachORepresentable where IndirectSymbols.Index == Int {
         }
 
         return result
+    }
+
+    /// Returns the unslid address of a slot in a section, or `nil` if it cannot be represented.
+    ///
+    /// Reads the full-width `addr` so kernel addresses above `Int.max` do not trap.
+    private func _classicBindAddress(in section: any SectionProtocol, offset: UInt64) -> UInt? {
+        let start = (section as? Section64)?.layout.addr ?? UInt64(section.address)
+        let (address, overflow) = start.addingReportingOverflow(offset)
+        guard !overflow else { return nil }
+        return UInt(exactly: address)
     }
 }
 
