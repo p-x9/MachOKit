@@ -52,8 +52,8 @@ final class ClassicBindingTests: XCTestCase {
     }
 
     func testExternalRelocationAddendsFollowRelocationType() throws {
-        func binds(record: UInt64, slot: UInt64) throws -> [Int] {
-            var data = fixture(flags: UInt32(S_NON_LAZY_SYMBOL_POINTERS), localCount: 2)
+        func binds(record: UInt64, slot: UInt64, fileType: UInt32 = UInt32(MH_BUNDLE)) throws -> [Int] {
+            var data = fixture(flags: UInt32(S_NON_LAZY_SYMBOL_POINTERS), localCount: 2, fileType: fileType)
             withUnsafeBytes(of: record) { data.replaceSubrange(0x2fe8 ..< 0x2ff0, with: $0) }
             // The external relocation targets __DATA + 0x20 (file offset 0x1020).
             withUnsafeBytes(of: slot) { data.replaceSubrange(0x1020 ..< 0x1028, with: $0) }
@@ -63,8 +63,15 @@ final class ClassicBindingTests: XCTestCase {
         XCTAssertEqual(try binds(record: 0x0e000000_00000020, slot: 0x10), [0x10, 0])
         // r_length 2 reads only the low 32 bits.
         XCTAssertEqual(try binds(record: 0x0c000000_00000020, slot: 0x1_00000010), [0x10, 0])
-        // X86_64_RELOC_BRANCH: no addend in the slot.
+        // X86_64_RELOC_BRANCH outside kexts: no addend in the slot.
         XCTAssertEqual(try binds(record: 0x2e000000_00000020, slot: 0x10), [0, 0])
+        // Kext branches (r_length 2, pc-relative) read a four-byte addend.
+        // Kexts relocate from __TEXT, so __DATA + 0x20 is r_address 0x1020.
+        let kext = UInt32(MH_KEXT_BUNDLE)
+        XCTAssertEqual(try binds(record: 0x2d000000_00001020, slot: 0x1_00000010, fileType: kext), [0x10, 0])
+        // A kext branch must be pc-relative with r_length 2.
+        XCTAssertEqual(try binds(record: 0x2c000000_00001020, slot: 0x10, fileType: kext), [0, 0])
+        XCTAssertEqual(try binds(record: 0x2f000000_00001020, slot: 0x10, fileType: kext), [0, 0])
     }
 
     func testClassicBindsFollowDyldFixupFormat() throws {

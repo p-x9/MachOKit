@@ -991,16 +991,25 @@ extension MachORepresentable where IndirectSymbols.Index == Int {
                 let (address, overflow) = extRelocBase.addingReportingOverflow(offset)
                 guard !overflow, let bindAddress = UInt(exactly: address) else { continue }
                 let symbol = symbols[AnyIndex(symbolIndex)]
-                // Only pointer relocations (r_type 0 on every architecture) carry
-                // an addend in the slot.
-                // https://github.com/apple-oss-distributions/ld64/blob/59a99ab60399c5e6c49e6945a9e1049c42b71135/src/other/dyldinfo.cpp#L2542-L2545
+                // dyld's forEachBind reads an addend from the slot for pointer
+                // relocations (r_type 0 on every architecture). As built for the app
+                // cache builder and dyld_info, it also accepts X86_64_RELOC_BRANCH in
+                // x86_64 kexts (r_length 2, pc-relative) and reads a four-byte addend.
+                // https://github.com/apple-oss-distributions/dyld/blob/fd8d0c4d52320ebf64db34f3cb280310d905c5ae/common/MachOAnalyzer.cpp#L1716-L1745
+                var isKextBranch = false
+                if header.fileType == .kextBundle, case .x86_64(.branch) = type {
+                    isKextBranch = info.length == .long && info.isRelocatedPCRelative
+                }
                 var addend: Int64 = 0
-                if info.layout.r_type == 0 {
+                if info.layout.r_type == 0 || isKextBranch {
                     // Like dyld, read 8 bytes for r_length 3 and 4 bytes, zero-extended, otherwise.
                     // https://github.com/apple-oss-distributions/dyld/blob/fd8d0c4d52320ebf64db34f3cb280310d905c5ae/common/MachOAnalyzer.cpp#L1768
                     let raw = addendLoader(address)
                     addend = info.length == .quad ? raw : Int64(UInt32(truncatingIfNeeded: raw))
                 }
+                // In prebound images the slot already points at the symbol, so ld64
+                // subtracts its prebound address. dyld does not.
+                // https://github.com/apple-oss-distributions/ld64/blob/59a99ab60399c5e6c49e6945a9e1049c42b71135/src/other/dyldinfo.cpp#L2546-L2550
                 if header.flags.contains(.prebound) {
                     addend -= numericCast(symbol.offset)
                 }
