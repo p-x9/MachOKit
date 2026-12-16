@@ -173,6 +173,13 @@ public protocol MachORepresentable {
     /// Like dyld, this is empty when the image uses `LC_DYLD_INFO(_ONLY)` (see ``rebases``)
     /// or chained fixups, except in kernel collections, which can mix chained fixups
     /// with classic relocations. Invalid records are skipped.
+    ///
+    /// dyld_info stopped printing classic fixups in dyld-1231.3, so the link
+    /// points to dyld-1165.3.
+    ///
+    /// [ld64 dyldinfo implementation](https://github.com/apple-oss-distributions/ld64/blob/59a99ab60399c5e6c49e6945a9e1049c42b71135/src/other/dyldinfo.cpp#L2290-L2434)
+    /// [dyld_info implementation](https://github.com/apple-oss-distributions/dyld/blob/a571176e8e00c47e95b95e3156820ebec0cbd5e6/other-tools/dyld_info.cpp#L877-L892)
+    /// [dyld implementation](https://github.com/apple-oss-distributions/dyld/blob/fd8d0c4d52320ebf64db34f3cb280310d905c5ae/common/MachOAnalyzer.cpp#L1033-L1145)
     var classicRebases: [Rebase] { get }
 
     /// Sequence of classic binding symbols
@@ -182,8 +189,12 @@ public protocol MachORepresentable {
     /// Like dyld, this is empty for `MH_PRELOAD` images and when the image uses
     /// `LC_DYLD_INFO(_ONLY)` (see ``bindingSymbols``) or chained fixups (see ``dyldChainedFixups``).
     ///
-    /// [ld64 implementation](https://github.com/apple-oss-distributions/ld64/blob/59a99ab60399c5e6c49e6945a9e1049c42b71135/src/other/dyldinfo.cpp#L2519)
-    /// [dyld implementation](https://github.com/apple-oss-distributions/dyld/blob/b492ac15734277d89795b6f97f0e2feb1aa45595/common/MachOAnalyzer.cpp#L1707)
+    /// dyld_info stopped printing classic fixups in dyld-1231.3, so the link
+    /// points to dyld-1165.3.
+    ///
+    /// [ld64 dyldinfo implementation](https://github.com/apple-oss-distributions/ld64/blob/59a99ab60399c5e6c49e6945a9e1049c42b71135/src/other/dyldinfo.cpp#L2519-L2586)
+    /// [dyld_info implementation](https://github.com/apple-oss-distributions/dyld/blob/a571176e8e00c47e95b95e3156820ebec0cbd5e6/other-tools/dyld_info.cpp#L896-L908)
+    /// [dyld implementation](https://github.com/apple-oss-distributions/dyld/blob/fd8d0c4d52320ebf64db34f3cb280310d905c5ae/common/MachOAnalyzer.cpp#L1702-L1800)
     var classicBindingSymbols: [ClassicBindingSymbol]? { get }
 
     /// Sequence of classic lazy binding symbols
@@ -193,7 +204,12 @@ public protocol MachORepresentable {
     /// Like dyld, this is empty for `MH_PRELOAD` images and when the image uses
     /// `LC_DYLD_INFO(_ONLY)` (see ``lazyBindingSymbols``) or chained fixups (see ``dyldChainedFixups``).
     ///
-    /// [ld64 implementation](https://github.com/apple-oss-distributions/ld64/blob/59a99ab60399c5e6c49e6945a9e1049c42b71135/src/other/dyldinfo.cpp#L2590)
+    /// dyld_info stopped printing classic fixups in dyld-1231.3, so the link
+    /// points to dyld-1165.3.
+    ///
+    /// [ld64 dyldinfo implementation](https://github.com/apple-oss-distributions/ld64/blob/59a99ab60399c5e6c49e6945a9e1049c42b71135/src/other/dyldinfo.cpp#L2590-L2641)
+    /// [dyld_info implementation](https://github.com/apple-oss-distributions/dyld/blob/a571176e8e00c47e95b95e3156820ebec0cbd5e6/other-tools/dyld_info.cpp#L896-L908)
+    /// [dyld implementation](https://github.com/apple-oss-distributions/dyld/blob/fd8d0c4d52320ebf64db34f3cb280310d905c5ae/common/MachOAnalyzer.cpp#L1174-L1267)
     var classicLazyBindingSymbols: [ClassicBindingSymbol]? { get }
 
     /// Code sign infos
