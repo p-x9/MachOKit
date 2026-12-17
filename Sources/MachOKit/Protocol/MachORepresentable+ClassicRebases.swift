@@ -12,10 +12,8 @@ extension MachORepresentable {
         // chained fixups with classic relocations.
         // https://github.com/apple-oss-distributions/dyld/blob/fd8d0c4d52320ebf64db34f3cb280310d905c5ae/common/MachOAnalyzer.cpp#L934
         // https://github.com/apple-oss-distributions/dyld/blob/fd8d0c4d52320ebf64db34f3cb280310d905c5ae/common/MachOAnalyzer.cpp#L1024-L1031
-        let hasDyldInfo = loadCommands.info(of: LoadCommand.dyldInfo) != nil ||
-            loadCommands.info(of: LoadCommand.dyldInfoOnly) != nil
-        guard !hasDyldInfo,
-              loadCommands.dyldChainedFixups == nil || header.fileType == .fileset else {
+        guard !_hasOpcodeFixups,
+              !_hasChainedFixupsLoadCommand || header.fileType == .fileset else {
             return []
         }
         let segments = self.segments.prefix { $0.segmentName != SEG_LINKEDIT }

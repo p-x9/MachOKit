@@ -21,8 +21,101 @@ final class ClassicBindingTests: XCTestCase {
     }
 
     func testAbsoluteEntriesPreserveStubSlots() throws {
-        let machO = try MachOFile(data: fixture(flags: UInt32(S_SYMBOL_STUBS | S_ATTR_SELF_MODIFYING_CODE)))
-        XCTAssertEqual(machO.classicLazyBindingSymbols?.map(\.address), [0x1_0000_1005])
+        let stubs = UInt32(S_SYMBOL_STUBS | S_ATTR_SELF_MODIFYING_CODE)
+        let data = fixture(flags: stubs, cpu: CPU_TYPE_I386, subtype: CPU_SUBTYPE_X86_ALL)
+        XCTAssertEqual(try MachOFile(data: data).classicLazyBindingSymbols?.map(\.address), [0x1_0000_1005])
+    }
+
+    func testClassicLazyBindsSkipUnsupportedStubs() throws {
+        // Like dyld, self-modifying stubs are bound only on i386 with 5-byte stubs.
+        let stubs = UInt32(S_SYMBOL_STUBS | S_ATTR_SELF_MODIFYING_CODE)
+        for data in [
+            fixture(flags: stubs),
+            fixture(flags: stubs, cpu: CPU_TYPE_I386, subtype: CPU_SUBTYPE_X86_ALL, stubSize: 6)
+        ] {
+            XCTAssertEqual(try MachOFile(data: data).classicLazyBindingSymbols?.count, 0)
+        }
+    }
+
+    func testClassicBindsSkipSectionsOverflowingIndirectSymbols() throws {
+        // dyld rejects a section that runs past the indirect symbol table.
+        for count: UInt32 in [0, 1] {
+            let pointers = fixture(flags: UInt32(S_NON_LAZY_SYMBOL_POINTERS), indirectSymbolCount: count)
+            XCTAssertEqual(try MachOFile(data: pointers).classicBindingSymbols?.count, 0, "\(count)")
+            pointers.withUnsafeBytes { bytes in
+                let image = MachOImage(ptr: bytes.baseAddress!.assumingMemoryBound(to: mach_header.self))
+                XCTAssertEqual(image.classicBindingSymbols?.count, 0, "\(count)")
+            }
+            let lazy = fixture(flags: UInt32(S_LAZY_SYMBOL_POINTERS), indirectSymbolCount: count)
+            XCTAssertEqual(try MachOFile(data: lazy).classicLazyBindingSymbols?.count, 0, "\(count)")
+        }
+    }
+
+    func testExternalRelocationAddendsFollowRelocationType() throws {
+        func binds(record: UInt64, slot: UInt64, fileType: UInt32 = UInt32(MH_BUNDLE)) throws -> [Int] {
+            var data = fixture(flags: UInt32(S_NON_LAZY_SYMBOL_POINTERS), localCount: 2, fileType: fileType)
+            withUnsafeBytes(of: record) { data.replaceSubrange(0x2fe8 ..< 0x2ff0, with: $0) }
+            // The external relocation targets __DATA + 0x20 (file offset 0x1020).
+            withUnsafeBytes(of: slot) { data.replaceSubrange(0x1020 ..< 0x1028, with: $0) }
+            return try MachOFile(data: data).classicBindingSymbols?.map(\.addend) ?? []
+        }
+        // X86_64_RELOC_UNSIGNED, r_length 3: the slot holds the addend.
+        XCTAssertEqual(try binds(record: 0x0e000000_00000020, slot: 0x10), [0x10, 0])
+        // r_length 2 reads only the low 32 bits.
+        XCTAssertEqual(try binds(record: 0x0c000000_00000020, slot: 0x1_00000010), [0x10, 0])
+        // X86_64_RELOC_BRANCH outside kexts: no addend in the slot.
+        XCTAssertEqual(try binds(record: 0x2e000000_00000020, slot: 0x10), [0, 0])
+        // Kext branches (r_length 2, pc-relative) read a four-byte addend.
+        // Kexts relocate from __TEXT, so __DATA + 0x20 is r_address 0x1020.
+        let kext = UInt32(MH_KEXT_BUNDLE)
+        XCTAssertEqual(try binds(record: 0x2d000000_00001020, slot: 0x1_00000010, fileType: kext), [0x10, 0])
+        // A kext branch must be pc-relative with r_length 2.
+        XCTAssertEqual(try binds(record: 0x2c000000_00001020, slot: 0x10, fileType: kext), [0, 0])
+        XCTAssertEqual(try binds(record: 0x2f000000_00001020, slot: 0x10, fileType: kext), [0, 0])
+    }
+
+    func testClassicBindsFollowDyldFixupFormat() throws {
+        // dyld uses classic binds only without opcode-based or chained fixups,
+        // with no exception for kernel collections.
+        for command in [LoadCommandType.dyldInfo, .dyldInfoOnly, .dyldChainedFixups] {
+            let pointers = fixture(flags: UInt32(S_NON_LAZY_SYMBOL_POINTERS), localCount: 2, fixupCommand: command)
+            XCTAssertEqual(try MachOFile(data: pointers).classicBindingSymbols?.count, 0, "\(command)")
+            // No external relocations here: MachOImage reads their addends at the
+            // unslid address (#394), which would crash the test run on regression.
+            let slots = fixture(flags: UInt32(S_NON_LAZY_SYMBOL_POINTERS), fixupCommand: command)
+            slots.withUnsafeBytes { bytes in
+                let image = MachOImage(ptr: bytes.baseAddress!.assumingMemoryBound(to: mach_header.self))
+                XCTAssertEqual(image.classicBindingSymbols?.count, 0, "\(command)")
+            }
+            let lazy = fixture(flags: UInt32(S_LAZY_SYMBOL_POINTERS), fixupCommand: command)
+            XCTAssertEqual(try MachOFile(data: lazy).classicLazyBindingSymbols?.count, 0, "\(command)")
+        }
+        let fileset = fixture(
+            flags: UInt32(S_NON_LAZY_SYMBOL_POINTERS),
+            fileType: UInt32(MH_FILESET),
+            fixupCommand: .dyldChainedFixups
+        )
+        XCTAssertEqual(try MachOFile(data: fileset).classicBindingSymbols?.count, 0)
+    }
+
+    func testClassicBindsSkipPreloadImages() throws {
+        let preload = UInt32(MH_PRELOAD)
+        let pointers = fixture(flags: UInt32(S_NON_LAZY_SYMBOL_POINTERS), localCount: 2, fileType: preload)
+        XCTAssertEqual(try MachOFile(data: pointers).classicBindingSymbols?.count, 0)
+        let lazy = fixture(flags: UInt32(S_LAZY_SYMBOL_POINTERS), fileType: preload)
+        XCTAssertEqual(try MachOFile(data: lazy).classicLazyBindingSymbols?.count, 0)
+    }
+
+    func testClassicBindsAtKernelAddresses() throws {
+        let base: UInt64 = 0xffffff80_00200000
+        // Covers indirect slots, and checks that computing the external relocation base
+        // no longer traps. The base itself is not asserted: external relocation records
+        // are left out because their addends go through `fileOffset(of:)`, which still
+        // reads `SegmentCommandProtocol.virtualMemoryAddress` as `Int`.
+        let pointers = fixture(flags: UInt32(S_NON_LAZY_SYMBOL_POINTERS), baseAddress: base)
+        XCTAssertEqual(try MachOFile(data: pointers).classicBindingSymbols?.map(\.address), [UInt(base + 0x1008)])
+        let lazy = fixture(flags: UInt32(S_LAZY_SYMBOL_POINTERS), baseAddress: base)
+        XCTAssertEqual(try MachOFile(data: lazy).classicLazyBindingSymbols?.map(\.address), [UInt(base + 0x1008)])
     }
 
     func testSwappedLocalRelocations() throws {
@@ -343,6 +436,8 @@ final class ClassicBindingTests: XCTestCase {
         subtype: cpu_subtype_t = CPU_SUBTYPE_X86_64_ALL,
         loadDylinker: Bool = false,
         fixupCommand: LoadCommandType? = nil,
+        stubSize: UInt32 = 5,
+        indirectSymbolCount: UInt32 = 2,
         leadingSegments: [(String, vm_prot_t)] = [("__TEXT", VM_PROT_READ), ("__DATA", VM_PROT_READ | VM_PROT_WRITE)]
     ) -> Data {
         var data = Data(count: 0x3000)
@@ -412,10 +507,10 @@ final class ClassicBindingTests: XCTestCase {
                 let sectionName = isStub ? "__stubs" : "__nl_symbol_ptr"
                 withUnsafeMutableBytes(of: &layout.sectname) { $0.copyBytes(from: sectionName.utf8) }
                 layout.addr = segment.vmaddr
-                layout.size = isStub ? 10 : 16
+                layout.size = isStub ? UInt64(2 * stubSize) : 16
                 layout.offset = UInt32(segment.fileoff)
                 layout.flags = flags
-                layout.reserved2 = isStub ? 5 : 0
+                layout.reserved2 = isStub ? stubSize : 0
                 store(layout, at: commandOffset + segmentSize)
                 store(isStub ? UInt32(INDIRECT_SYMBOL_ABS) : UInt32(INDIRECT_SYMBOL_LOCAL), at: 0x2040)
             }
@@ -436,7 +531,7 @@ final class ClassicBindingTests: XCTestCase {
         dysymtab.cmdsize = UInt32(dynamicSymbolCommandSize)
         dysymtab.nundefsym = 1
         dysymtab.indirectsymoff = 0x2040
-        dysymtab.nindirectsyms = 2
+        dysymtab.nindirectsyms = indirectSymbolCount
         if localCount > 0 {
             dysymtab.locreloff = 0x2ff0
             dysymtab.nlocrel = localCount
