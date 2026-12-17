@@ -944,8 +944,12 @@ extension MachOFile {
 
         // The subcache file that holds the header
         if let cache,
-           let mapping = cache.mappingInfo(for: range),
-           let fileOffset = Int(exactly: mapping.fileOffset + (address - mapping.address)) {
+           let mapping = cache.mappingInfo(for: range) {
+            guard let fileOffset = Int(
+                exactly: mapping.fileOffset + (address - mapping.address)
+            ) else {
+                return nil
+            }
             return try? fileHandle.fileSlice(
                 offset: headerStartOffset + fileOffset,
                 length: length
