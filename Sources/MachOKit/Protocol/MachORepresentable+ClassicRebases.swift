@@ -102,7 +102,7 @@ extension MachORepresentable {
             }
             guard let start = section.indirectSymbolIndex, start <= indirectSymbols.count,
                   let count = section.numberOfIndirectSymbols, count <= indirectSymbols.count - start else { continue }
-            let address = (section as? Section64)?.layout.addr ?? UInt64(section.address)
+            let address = section.address
             let first = indirectSymbols.index(indirectSymbols.startIndex, offsetBy: start)
             for (slot, symbol) in indirectSymbols[first...].prefix(count).enumerated() {
                 guard symbol.isLocal, !symbol.isAbsolute else { continue }

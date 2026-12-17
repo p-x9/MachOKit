@@ -210,11 +210,8 @@ extension MachORepresentable where IndirectSymbols.Index == Int {
     }
 
     /// Returns the unslid address of a slot in a section, or `nil` if it cannot be represented.
-    ///
-    /// Reads the full-width `addr` so kernel addresses above `Int.max` do not trap.
     private func _classicBindAddress(in section: any SectionProtocol, offset: UInt64) -> UInt? {
-        let start = (section as? Section64)?.layout.addr ?? UInt64(section.address)
-        let (address, overflow) = start.addingReportingOverflow(offset)
+        let (address, overflow) = section.address.addingReportingOverflow(offset)
         guard !overflow else { return nil }
         return UInt(exactly: address)
     }

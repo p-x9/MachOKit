@@ -320,7 +320,7 @@ extension _DyldCacheFileRepresentable {
         }
 
         return .load(
-            from: numericCast(__objc_opt_ro.address),
+            from: __objc_opt_ro.address,
             in: libobjc
         )
     }

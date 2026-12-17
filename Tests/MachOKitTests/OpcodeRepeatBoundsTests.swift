@@ -7,7 +7,7 @@ import XCTest
 @_spi(Support) @testable import MachOKit
 
 final class OpcodeRepeatBoundsTests: XCTestCase {
-    private let segmentSizes: [UInt] = [0x4000, 0x100]
+    private let segmentSizes: [UInt64] = [0x4000, 0x100]
 
     private func bindOffsets(
         _ operations: [BindOperation],

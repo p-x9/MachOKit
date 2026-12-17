@@ -417,12 +417,11 @@ extension MachORepresentable {
         return rebaseOperations.rebases(is64Bit: is64Bit, segmentSizes: segmentSizes)
     }
 
-    /// Read from the layout directly, so that a `vmsize` beyond `Int.max` does not trap.
-    private var segmentSizes: [UInt] {
+    private var segmentSizes: [UInt64] {
         if is64Bit {
-            segments64.map { UInt(truncatingIfNeeded: $0.layout.vmsize) }
+            segments64.map(\.virtualMemorySize)
         } else {
-            segments32.map { UInt($0.layout.vmsize) }
+            segments32.map(\.virtualMemorySize)
         }
     }
 }

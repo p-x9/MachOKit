@@ -28,6 +28,6 @@ extension MachOFile {
         makeValue: @escaping (Value.Layout, UInt64) -> Value
     ) -> CFStringCollection<Value>? {
         guard let data = section.data(in: self) else { return nil }
-        return .init(data: data, address: numericCast(section.address), makeValue: makeValue)
+        return .init(data: data, address: section.address, makeValue: makeValue)
     }
 }

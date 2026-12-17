@@ -141,10 +141,10 @@ enum BenchmarkFixtures {
             stride(
                 from: 0,
                 to: max(segment.virtualMemorySize, 1),
-                by: max(segment.virtualMemorySize / 64, 1)
+                by: Int(clamping: max(segment.virtualMemorySize / 64, 1))
             )
             .lazy
-            .map { UInt64(segment.virtualMemoryAddress + $0) }
+            .map { segment.virtualMemoryAddress + $0 }
         }
         let result = Array(addresses.prefix(limit))
         return result.isEmpty ? [0] : result

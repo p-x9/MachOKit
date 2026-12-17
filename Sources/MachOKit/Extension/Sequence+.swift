@@ -34,7 +34,7 @@ private func isPointerRunInSegment(
     count: UInt,
     skip: UInt = 0,
     ptrSize: Int,
-    segmentSizes: [UInt]
+    segmentSizes: [UInt64]
 ) -> Bool {
     guard count > 0 else { return true }
     guard segmentSizes.indices.contains(segmentIndex) else { return false }
@@ -50,14 +50,14 @@ private func isPointerRunInSegment(
 
     let (last, lastOverflow) = segmentOffset.addingReportingOverflow(span)
     let (end, endOverflow) = last.addingReportingOverflow(UInt(ptrSize))
-    return !lastOverflow && !endOverflow && end <= segmentSizes[segmentIndex]
+    return !lastOverflow && !endOverflow && UInt64(end) <= segmentSizes[segmentIndex]
 }
 
 // https://opensource.apple.com/source/ld64/ld64-253.9/src/other/dyldinfo.cpp.auto.html
 extension Sequence<BindOperation> {
     func bindings(
         is64Bit: Bool,
-        segmentSizes: [UInt]
+        segmentSizes: [UInt64]
     ) -> [BindingSymbol] {
         var symbolName = "??"
         var libraryOrdinal: Int = 0
@@ -177,7 +177,7 @@ extension Sequence<BindOperation> {
 extension Sequence<RebaseOperation> {
     func rebases(
         is64Bit: Bool,
-        segmentSizes: [UInt]
+        segmentSizes: [UInt64]
     ) -> [Rebase] {
         var rebaseType: RebaseType = .pointer
         var segmentIndex: Int = 0
