@@ -206,6 +206,32 @@ extension DyldCacheRepresentable {
         return nil
     }
 
+    /// Get mapping info containing the whole specified vmaddr range
+    ///
+    /// The range must not cross into another mapping. Within one mapping,
+    /// a distance from `mapping.address` is the same distance from
+    /// `mapping.fileOffset`, but the next mapping may start at an unrelated
+    /// file offset.
+    ///
+    /// The lookup starts from `mappingInfo(for: UInt64)`, so a conforming type's
+    /// own search, such as `FullDyldCache`'s binary search, is used.
+    ///
+    /// - Parameter range: vmaddr range
+    /// - Returns: mapping info, or `nil` if no single mapping contains the
+    ///   whole range. An empty range that starts at the end of a mapping
+    ///   is not contained in it.
+    public func mappingInfo(
+        for range: Range<UInt64>
+    ) -> DyldCacheMappingInfo? {
+        guard let mapping = mappingInfo(for: range.lowerBound) else {
+            return nil
+        }
+        guard range.upperBound - mapping.address <= mapping.size else {
+            return nil
+        }
+        return mapping
+    }
+
     public func mappingInfo(
         forFileOffset offset: UInt64
     ) -> DyldCacheMappingInfo? {

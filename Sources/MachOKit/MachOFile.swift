@@ -869,10 +869,9 @@ extension MachOFile {
             return try? fileHandle.fileSlice(offset: fileOffset, length: length)
         }
 
-        let text: (any SegmentCommandProtocol)? = loadCommands.text64 ?? loadCommands.text
         let linkedit: (any SegmentCommandProtocol)? = loadCommands.linkedit64 ?? loadCommands.linkedit
 
-        guard let text, let linkedit,
+        guard let linkedit,
               let fileRange = linkedit.fileRange else {
             return nil
         }
@@ -884,41 +883,88 @@ extension MachOFile {
             return nil
         }
 
-        // Only cache images need the VM distance. Kernel filesets can have
-        // preferred addresses that do not fit in a signed Int.
-        let needsSeparateCache = isLoadedFromDyldCache &&
-            fileHandle.size < text.fileOffset + linkedit.virtualMemoryAddress - text.virtualMemoryAddress
-
-        // 1) text.vmaddr < linkedit.vmaddr
-        // 2) fileoff_diff <= vmaddr_diff
-        // 3) If both exist in the same file
-        //    text.fileoff < linkedit.fileoff <= text.fileoff + vmaddr_diff
-        // 4) if fileHandle.size < text.fileoff + vmaddr_diff
-        //    both exist in the same file
-
-        // The linkeditdata in iOS is stored together in a separate, independent cache.
-        // (.0x.linkeditdata)
-        if needsSeparateCache {
-            let offset = offset - numericCast(linkedit.fileOffset)
-            guard let fullCache = self.fullCache,
-                  let fileOffset = fullCache.fileOffset(
-                    of: numericCast(linkedit.virtualMemoryAddress + offset)
-                  ),
-                  let segment = fullCache.fileSegment(
-                    forFileOffset: fileOffset
-                  ) else {
-                return nil
-            }
-            return try? segment._file.fileSlice(
-                offset: numericCast(fileOffset) - segment.offset,
-                length: length
+        if isLoadedFromDyldCache {
+            return _fileSliceForCacheLinkEditData(
+                offset: offset,
+                length: length,
+                linkedit: linkedit
             )
-        } else {
+        }
+
+        return try? fileHandle.fileSlice(
+            offset: headerStartOffset + offset,
+            length: length
+        )
+    }
+
+    /// Returns a file slice for link-edit data of an image in a dyld cache.
+    ///
+    /// A cache image's `__LINKEDIT` may be in the subcache file that holds
+    /// its header or in another one, such as `.dyldlinkedit`. Its `fileoff`
+    /// and the link-edit offsets are offsets in the file that holds
+    /// `__LINKEDIT`, which the load commands do not name.
+    ///
+    /// Like dyld's [`MachOLoaded::getLinkEditContent`](https://github.com/apple-oss-distributions/dyld/blob/fd8d0c4d52320ebf64db34f3cb280310d905c5ae/common/MachOLoaded.cpp#L416-L421),
+    /// this resolves the data by VM address instead:
+    /// `linkedit.vmaddr + (offset - linkedit.fileoff)`.
+    /// Only distances cross between the two kinds of offset:
+    /// - `offset - linkedit.fileoff` is a distance within `__LINKEDIT`.
+    ///   It is the same in the file and in VM because the caller has checked
+    ///   that the range lies within `filesize`.
+    /// - A mapping translates VM addresses to file offsets linearly, so the
+    ///   distance from the mapping start is the same in both, as long as the
+    ///   range stays within one mapping.
+    ///
+    /// The subcache that holds the header is checked first, so a cache
+    /// whose subcaches each hold their own `__LINKEDIT` needs no
+    /// `FullDyldCache`.
+    ///
+    /// - Parameters:
+    ///   - offset: The link-edit offset from the load command. It must lie
+    ///     within `linkedit`'s file range.
+    ///   - length: The number of bytes to read.
+    ///   - linkedit: The image's `__LINKEDIT` segment.
+    /// - Returns: A slice of the requested range, or `nil` if it cannot be resolved.
+    ///   An empty range that starts at the end of a mapping is not contained in
+    ///   any mapping, so it also returns `nil`.
+    private func _fileSliceForCacheLinkEditData(
+        offset: Int,
+        length: Int,
+        linkedit: any SegmentCommandProtocol
+    ) -> File.FileSlice? {
+        guard let linkeditAddress = UInt64(exactly: linkedit.virtualMemoryAddress),
+              let offsetInLinkedit = UInt64(exactly: offset - linkedit.fileOffset),
+              let length64 = UInt64(exactly: length) else {
+            return nil
+        }
+        let (address, overflow) = linkeditAddress.addingReportingOverflow(offsetInLinkedit)
+        let (endAddress, endOverflow) = address.addingReportingOverflow(length64)
+        guard !overflow, !endOverflow else { return nil }
+        let range = address..<endAddress
+
+        // The subcache file that holds the header
+        if let cache,
+           let mapping = cache.mappingInfo(for: range),
+           let fileOffset = Int(exactly: mapping.fileOffset + (address - mapping.address)) {
             return try? fileHandle.fileSlice(
-                offset: headerStartOffset + offset,
+                offset: headerStartOffset + fileOffset,
                 length: length
             )
         }
+
+        // Another subcache file, such as `.dyldlinkedit`
+        guard let fullCache,
+              let mapping = fullCache.mappingInfo(for: range) else {
+            return nil
+        }
+        let fileOffset = mapping.fileOffset + (address - mapping.address)
+        guard let segment = fullCache.fileSegment(forFileOffset: fileOffset) else {
+            return nil
+        }
+        return try? segment._file.fileSlice(
+            offset: numericCast(fileOffset) - segment.offset,
+            length: length
+        )
     }
 
     /// Reads link-edit data from its file offset.
