@@ -33,8 +33,8 @@ extension MachORepresentable {
         // https://github.com/apple-oss-distributions/dyld/blob/fd8d0c4d52320ebf64db34f3cb280310d905c5ae/common/MachOAnalyzer.cpp#L745-L748
         func appendRebase(at address: UInt64, is64BitPointer: Bool, fromRelocation: Bool) {
             for (index, segment) in segments.enumerated() {
-                guard let range = segment.virtualMemoryRange, range.contains(address),
-                      let offset = UInt(exactly: address - range.lowerBound) else { continue }
+                guard let range = segment.virtualMemoryRange, range.contains(address) else { continue }
+                let offset = address - range.lowerBound
                 let text = fromRelocation && cpu == .i386 && segment.initialProtection.contains(.execute)
                 let rebase = Rebase(
                     type: text ? .text_absolute32 : .pointer,

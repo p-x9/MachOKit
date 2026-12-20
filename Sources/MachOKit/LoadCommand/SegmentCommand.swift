@@ -41,8 +41,8 @@ public protocol SegmentCommandProtocol: LoadCommandWrapper {
     func endPtr(vmaddrSlide: Int) -> UnsafeRawPointer?
     func sections(cmdsStart: UnsafeRawPointer) -> MemorySequence<SectionType>
     func sections(in machO: MachOFile) -> DataSequence<SectionType>
-    func section(at offset: UInt, cmdsStart: UnsafeRawPointer) -> SectionType?
-    func section(at offset: UInt, in machO: MachOFile) -> SectionType?
+    func section(at offset: UInt64, cmdsStart: UnsafeRawPointer) -> SectionType?
+    func section(at offset: UInt64, in machO: MachOFile) -> SectionType?
 }
 
 extension SegmentCommandProtocol {
@@ -302,13 +302,13 @@ extension SegmentCommand64 {
 
 extension SegmentCommand {
     private func _section(
-        at offset: UInt,
-        segmentStart: UInt,
+        at offset: UInt64,
+        segmentStart: UInt64,
         sections: any Sequence<Section>
     ) -> Section? {
         sections.first(where: { section in
-            let sectionStart = UInt(section.layout.offset)
-            let size = UInt(section.layout.size)
+            let sectionStart = UInt64(section.layout.offset)
+            let size = UInt64(section.layout.size)
             if sectionStart <= segmentStart + offset &&
                 segmentStart + offset < sectionStart + size {
                 return true
@@ -324,13 +324,13 @@ extension SegmentCommand {
     ///   - cmdsStart: pointer at load commands start
     /// - Returns: located section
     public func section(
-        at offset: UInt,
+        at offset: UInt64,
         cmdsStart: UnsafeRawPointer
     ) -> Section? {
         let sections = sections(cmdsStart: cmdsStart)
         return _section(
             at: offset,
-            segmentStart: UInt(layout.vmaddr),
+            segmentStart: UInt64(layout.vmaddr),
             sections: sections
         )
     }
@@ -341,13 +341,13 @@ extension SegmentCommand {
     ///   - machO: machO file
     /// - Returns: located section
     public func section(
-        at offset: UInt,
+        at offset: UInt64,
         in machO: MachOFile
     ) -> Section? {
         let sections = sections(in: machO)
         return _section(
             at: offset,
-            segmentStart: UInt(layout.fileoff),
+            segmentStart: UInt64(layout.fileoff),
             sections: sections
         )
     }
@@ -355,13 +355,13 @@ extension SegmentCommand {
 
 extension SegmentCommand64 {
     private func _section(
-        at offset: UInt,
-        segmentStart: UInt,
+        at offset: UInt64,
+        segmentStart: UInt64,
         sections: any Sequence<Section64>
     ) -> Section64? {
         sections.first(where: { section in
-            let sectionStart = UInt(section.layout.offset)
-            let size = UInt(section.layout.size)
+            let sectionStart = UInt64(section.layout.offset)
+            let size = UInt64(section.layout.size)
             if sectionStart <= segmentStart + offset &&
                 segmentStart + offset < sectionStart + size {
                 return true
@@ -377,13 +377,13 @@ extension SegmentCommand64 {
     ///   - cmdsStart: pointer at load commands start
     /// - Returns: located section
     public func section(
-        at offset: UInt,
+        at offset: UInt64,
         cmdsStart: UnsafeRawPointer
     ) -> Section64? {
         let sections = sections(cmdsStart: cmdsStart)
         return _section(
             at: offset,
-            segmentStart: UInt(layout.vmaddr),
+            segmentStart: UInt64(layout.vmaddr),
             sections: sections
         )
     }
@@ -394,13 +394,13 @@ extension SegmentCommand64 {
     ///   - machO: machO file
     /// - Returns: located section
     public func section(
-        at offset: UInt,
+        at offset: UInt64,
         in machO: MachOFile
     ) -> Section64? {
         let sections = sections(in: machO)
         return _section(
             at: offset,
-            segmentStart: UInt(layout.fileoff),
+            segmentStart: UInt64(layout.fileoff),
             sections: sections
         )
     }

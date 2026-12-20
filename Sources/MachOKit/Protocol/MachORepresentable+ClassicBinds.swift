@@ -151,7 +151,7 @@ extension MachORepresentable where IndirectSymbols.Index == Int {
                         type: .relocation(type),
                         address: address,
                         symbolIndex: symbolIndex,
-                        addend: numericCast(addend)
+                        addend: addend
                     )
                 )
             }

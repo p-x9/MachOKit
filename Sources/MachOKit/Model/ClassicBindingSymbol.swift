@@ -13,10 +13,10 @@ public struct ClassicBindingSymbol: Sendable {
     /// Unslid virtual memory address of the bound location.
     public let address: UInt64
     public let symbolIndex: Int
-    public let addend: Int
+    public let addend: Int64
 
     /// Creates a classic binding from its type, address, symbol index, and addend.
-    public init(type: ClassicBindType, address: UInt64, symbolIndex: Int, addend: Int) {
+    public init(type: ClassicBindType, address: UInt64, symbolIndex: Int, addend: Int64) {
         self.type = type
         self.address = address
         self.symbolIndex = symbolIndex

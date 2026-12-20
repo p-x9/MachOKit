@@ -12,7 +12,7 @@ final class OpcodeRepeatBoundsTests: XCTestCase {
     private func bindOffsets(
         _ operations: [BindOperation],
         is64Bit: Bool = true
-    ) -> [UInt] {
+    ) -> [UInt64] {
         operations
             .bindings(is64Bit: is64Bit, segmentSizes: segmentSizes)
             .map(\.segmentOffset)
@@ -21,7 +21,7 @@ final class OpcodeRepeatBoundsTests: XCTestCase {
     private func rebaseOffsets(
         _ operations: [RebaseOperation],
         is64Bit: Bool = true
-    ) -> [UInt] {
+    ) -> [UInt64] {
         operations
             .rebases(is64Bit: is64Bit, segmentSizes: segmentSizes)
             .map(\.segmentOffset)
@@ -160,7 +160,7 @@ extension OpcodeRepeatBoundsTests {
     }
 
     func testRebaseTimesFillsSegment() {
-        let expected = Array(stride(from: UInt(0), to: 0x100, by: 8))
+        let expected = Array(stride(from: UInt64(0), to: 0x100, by: 8))
         XCTAssertEqual(
             rebaseOffsets([
                 .set_segment_and_offset_uleb(segment: 1, offset: 0),

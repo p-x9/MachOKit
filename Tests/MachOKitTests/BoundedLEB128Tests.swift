@@ -169,8 +169,8 @@ extension BoundedLEB128Tests {
               case let .add_addr_uleb(rebaseOffset) = rebase([rebaseAddAddr] + delta) else {
             return XCTFail("add_addr_uleb")
         }
-        XCTAssertEqual(bindOffset, UInt(bitPattern: -8))
-        XCTAssertEqual(rebaseOffset, UInt(bitPattern: -8))
+        XCTAssertEqual(bindOffset, UInt64(bitPattern: -8))
+        XCTAssertEqual(rebaseOffset, UInt64(bitPattern: -8))
     }
 
     func testRebaseOperationStaysInsideOpcodeStream() {

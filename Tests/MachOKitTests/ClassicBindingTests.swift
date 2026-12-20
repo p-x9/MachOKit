@@ -52,7 +52,7 @@ final class ClassicBindingTests: XCTestCase {
     }
 
     func testExternalRelocationAddendsFollowRelocationType() throws {
-        func binds(record: UInt64, slot: UInt64, fileType: UInt32 = UInt32(MH_BUNDLE)) throws -> [Int] {
+        func binds(record: UInt64, slot: UInt64, fileType: UInt32 = UInt32(MH_BUNDLE)) throws -> [Int64] {
             var data = fixture(flags: UInt32(S_NON_LAZY_SYMBOL_POINTERS), localCount: 2, fileType: fileType)
             withUnsafeBytes(of: record) { data.replaceSubrange(0x2fe8 ..< 0x2ff0, with: $0) }
             // The external relocation targets __DATA + 0x20 (file offset 0x1020).
@@ -345,7 +345,7 @@ final class ClassicBindingTests: XCTestCase {
     }
 
     func testMixedWidthKernelRebaseBoundsUseSlotSize() throws {
-        func offsets(_ firstRecord: UInt64) throws -> [UInt] {
+        func offsets(_ firstRecord: UInt64) throws -> [UInt64] {
             let data = fixture(
                 flags: UInt32(S_REGULAR),
                 localCount: 2,
@@ -376,7 +376,7 @@ final class ClassicBindingTests: XCTestCase {
     }
 
     func testClassicRebasesFollowDyldFixupFormat() throws {
-        func offsets(_ fileType: UInt32, _ command: LoadCommandType) throws -> [UInt] {
+        func offsets(_ fileType: UInt32, _ command: LoadCommandType) throws -> [UInt64] {
             let data = fixture(
                 flags: UInt32(S_NON_LAZY_SYMBOL_POINTERS),
                 localCount: 2,
