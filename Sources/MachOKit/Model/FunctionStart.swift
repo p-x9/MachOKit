@@ -9,12 +9,15 @@
 import Foundation
 
 public struct FunctionStart: Sendable {
-    /// Offset from start of mach header (`MachO`)
-    /// File offset from mach header (`MachOFile`)
-    public let offset: UInt
+    /// Unslid virtual memory address of the function start.
+    ///
+    /// It is the `__TEXT` segment's `vmaddr` plus the accumulated
+    /// `LC_FUNCTION_STARTS` deltas, so it equals an offset from the mach
+    /// header only when `__TEXT` starts at vmaddr 0, as in most dylibs.
+    public let offset: UInt64
 
     /// Creates a function start with the offset described by ``offset``.
-    public init(offset: UInt) {
+    public init(offset: UInt64) {
         self.offset = offset
     }
 }
@@ -23,7 +26,7 @@ extension FunctionStart {
     internal static func readNext(
         basePointer: UnsafePointer<UInt8>,
         functionStartsSize: Int,
-        lastFunctionOffset: UInt,
+        lastFunctionOffset: UInt64,
         nextOffset: inout Int
     ) -> FunctionStart? {
         guard nextOffset < functionStartsSize else { return nil }
@@ -32,6 +35,6 @@ extension FunctionStart {
             return nil
         }
 
-        return .init(offset: lastFunctionOffset &+ additionalOffset)
+        return .init(offset: lastFunctionOffset &+ UInt64(additionalOffset))
     }
 }

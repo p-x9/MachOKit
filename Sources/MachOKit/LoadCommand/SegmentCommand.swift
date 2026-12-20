@@ -77,6 +77,16 @@ extension SegmentCommandProtocol {
 }
 
 extension SegmentCommandProtocol {
+    /// Unslid virtual memory address `offset` bytes into this segment,
+    /// or `nil` if it overflows.
+    func unslidAddress(atOffset offset: UInt) -> UInt64? {
+        let (address, overflow) = virtualMemoryAddress
+            .addingReportingOverflow(UInt64(offset))
+        return overflow ? nil : address
+    }
+}
+
+extension SegmentCommandProtocol {
     public func contains(unslidAddress address: UInt64) -> Bool {
         virtualMemoryRange?.contains(address) ?? false
     }

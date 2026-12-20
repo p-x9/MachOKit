@@ -112,9 +112,9 @@ final class ClassicBindingTests: XCTestCase {
         // their addends go through `fileOffset(of:)`, which masks x86_64 addresses
         // with the user-space pointer mask and so cannot find kernel addresses (#399).
         let pointers = fixture(flags: UInt32(S_NON_LAZY_SYMBOL_POINTERS), baseAddress: base)
-        XCTAssertEqual(try MachOFile(data: pointers).classicBindingSymbols?.map(\.address), [UInt(base + 0x1008)])
+        XCTAssertEqual(try MachOFile(data: pointers).classicBindingSymbols?.map(\.address), [base + 0x1008])
         let lazy = fixture(flags: UInt32(S_LAZY_SYMBOL_POINTERS), baseAddress: base)
-        XCTAssertEqual(try MachOFile(data: lazy).classicLazyBindingSymbols?.map(\.address), [UInt(base + 0x1008)])
+        XCTAssertEqual(try MachOFile(data: lazy).classicLazyBindingSymbols?.map(\.address), [base + 0x1008])
     }
 
     func testSwappedLocalRelocations() throws {
@@ -279,7 +279,7 @@ final class ClassicBindingTests: XCTestCase {
     func testClassicRebases() throws {
         let data = fixture(flags: UInt32(S_NON_LAZY_SYMBOL_POINTERS), localCount: 2)
         let file = try MachOFile(data: data)
-        let expected: [UInt?] = [0x1_0000_1010, 0x1_0000_1018, 0x1_0000_1000]
+        let expected: [UInt64?] = [0x1_0000_1010, 0x1_0000_1018, 0x1_0000_1000]
         XCTAssertEqual(file.classicRebases.map { $0.address(in: file) }, expected)
         XCTAssertEqual(file.classicRebases.map(\.size), [8, 8, 8])
         XCTAssertTrue(file.rebases.isEmpty)

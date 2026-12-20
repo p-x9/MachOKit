@@ -632,7 +632,7 @@ extension MachOFilePrintTests {
         guard let functionStarts = machO.functionStarts else { return }
         let starts = Array(functionStarts)
 
-        var lastOffset: UInt = functionStarts.functionStartBase
+        var lastOffset: UInt64 = functionStarts.functionStartBase
         for start in starts {
             print(
                 "+\(start.offset - lastOffset)",

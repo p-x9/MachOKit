@@ -13,7 +13,7 @@ extension MachOFile {
         public let data: Data
         public let functionStartsOffset: Int
         public let functionStartsSize: Int
-        public let functionStartBase: UInt
+        public let functionStartBase: UInt64
 
         public func makeIterator() -> Iterator {
             .init(
@@ -29,7 +29,7 @@ extension MachOFile.FunctionStarts {
         machO: MachOFile,
         functionStartsOffset: Int,
         functionStartsSize: Int,
-        functionStartBase: UInt
+        functionStartBase: UInt64
     ) {
         guard let data = machO._readLinkEditData(
             offset: functionStartsOffset,
@@ -77,11 +77,11 @@ extension MachOFile.FunctionStarts {
 
         private let data: Data
         private var nextOffset: Int = 0
-        private var lastFunctionOffset: UInt = 0
+        private var lastFunctionOffset: UInt64 = 0
 
         init(
             data: Data,
-            functionStartBase: UInt
+            functionStartBase: UInt64
         ) {
             self.data = data
             self.lastFunctionOffset = functionStartBase
