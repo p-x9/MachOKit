@@ -129,11 +129,16 @@ extension MachOImage {
     ///
     /// It is the same value that can be obtained by `_dyld_get_image_vmaddr_slide`.
     ///
+    /// Like dyld's `intptr_t` slide, it is computed with wrapping arithmetic
+    /// at pointer width, so add it to an unslid address with `&+`.
+    ///
     /// [Reference of implementation]( https://github.com/apple-oss-distributions/dyld/blob/d1a0f6869ece370913a3f749617e457f3b4cd7c4/mach_o/Header.cpp#L1354)
     public var vmaddrSlide: Int? {
-        let ptr = Int(bitPattern: ptr)
         guard let preferredLoadAddress else { return nil }
-        return ptr - numericCast(preferredLoadAddress)
+        return Int(
+            bitPattern: UInt(bitPattern: ptr)
+                &- UInt(truncatingIfNeeded: preferredLoadAddress)
+        )
     }
 }
 
@@ -863,11 +868,10 @@ extension MachOImage {
     /// - Returns: `true` if the address is within any segment; otherwise, `false`.
     public func contains(ptr: UnsafeRawPointer) -> Bool {
         let slide = vmaddrSlide ?? 0
-        let address = Int(bitPattern: ptr)
-
-        if slide > address { return false }
-
-        let unslidAddress = address - slide
-        return contains(unslidAddress: numericCast(unslidAddress))
+        // The slide wraps at pointer width, so it is removed the same way.
+        let unslidAddress = UInt64(
+            UInt(bitPattern: ptr) &- UInt(bitPattern: slide)
+        )
+        return contains(unslidAddress: unslidAddress)
     }
 }
