@@ -301,20 +301,17 @@ extension SegmentCommand64 {
 }
 
 extension SegmentCommand {
+    /// Compares unslid addresses, since `offset` is a VM offset into the segment
+    /// and section file offsets differ from VM addresses in most images.
     private func _section(
         at offset: UInt64,
-        segmentStart: UInt64,
         sections: any Sequence<Section>
     ) -> Section? {
-        sections.first(where: { section in
-            let sectionStart = UInt64(section.layout.offset)
-            let size = UInt64(section.layout.size)
-            if sectionStart <= segmentStart + offset &&
-                segmentStart + offset < sectionStart + size {
-                return true
-            } else {
-                return false
-            }
+        guard let address = unslidAddress(atOffset: offset) else { return nil }
+        return sections.first(where: { section in
+            let sectionStart = UInt64(section.layout.addr)
+            return sectionStart <= address &&
+                address - sectionStart < UInt64(section.layout.size)
         })
     }
 
@@ -330,7 +327,6 @@ extension SegmentCommand {
         let sections = sections(cmdsStart: cmdsStart)
         return _section(
             at: offset,
-            segmentStart: UInt64(layout.vmaddr),
             sections: sections
         )
     }
@@ -347,27 +343,23 @@ extension SegmentCommand {
         let sections = sections(in: machO)
         return _section(
             at: offset,
-            segmentStart: UInt64(layout.fileoff),
             sections: sections
         )
     }
 }
 
 extension SegmentCommand64 {
+    /// Compares unslid addresses, since `offset` is a VM offset into the segment
+    /// and section file offsets differ from VM addresses in most images.
     private func _section(
         at offset: UInt64,
-        segmentStart: UInt64,
         sections: any Sequence<Section64>
     ) -> Section64? {
-        sections.first(where: { section in
-            let sectionStart = UInt64(section.layout.offset)
-            let size = UInt64(section.layout.size)
-            if sectionStart <= segmentStart + offset &&
-                segmentStart + offset < sectionStart + size {
-                return true
-            } else {
-                return false
-            }
+        guard let address = unslidAddress(atOffset: offset) else { return nil }
+        return sections.first(where: { section in
+            let sectionStart = UInt64(section.layout.addr)
+            return sectionStart <= address &&
+                address - sectionStart < UInt64(section.layout.size)
         })
     }
 
@@ -383,7 +375,6 @@ extension SegmentCommand64 {
         let sections = sections(cmdsStart: cmdsStart)
         return _section(
             at: offset,
-            segmentStart: UInt64(layout.vmaddr),
             sections: sections
         )
     }
@@ -400,7 +391,6 @@ extension SegmentCommand64 {
         let sections = sections(in: machO)
         return _section(
             at: offset,
-            segmentStart: UInt64(layout.fileoff),
             sections: sections
         )
     }
