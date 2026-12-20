@@ -224,11 +224,10 @@ fileprivate extension MachOImage {
         from ptr: UnsafeRawPointer
     ) -> UInt64? {
         let slide = vmaddrSlide ?? 0
-        let address = UInt64(UInt(bitPattern: ptr))
-        let (unslidAddress, overflow) = slide >= 0
-            ? address.subtractingReportingOverflow(UInt64(slide))
-            : address.addingReportingOverflow(UInt64(slide.magnitude))
-        if overflow { return nil }
+        // The slide wraps at pointer width, so it is removed the same way.
+        let unslidAddress = UInt64(
+            UInt(bitPattern: ptr) &- UInt(bitPattern: slide)
+        )
 
         var bestDistance: UInt64?
         for segment in segments {

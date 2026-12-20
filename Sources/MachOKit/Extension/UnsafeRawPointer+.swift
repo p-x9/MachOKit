@@ -21,14 +21,16 @@ extension UnsafeRawPointer {
     ///   - address: The unslid virtual memory address.
     ///   - vmaddrSlide: The slide to add. May be negative.
     ///
-    /// Returns `nil` if `address` does not fit in `UInt`, if adding the
-    /// slide overflows or underflows, or if the slid address is zero.
+    /// The slide is added with wrapping arithmetic, as dyld does, because
+    /// `vmaddrSlide` is itself a pointer-width difference that wraps
+    /// (`intptr_t` in dyld). On a 32-bit host, an image mapped 2 GiB or
+    /// more away from its vmaddr has a slide that does not fit in `Int`,
+    /// and only wrapping addition gets its addresses right.
+    ///
+    /// Returns `nil` if `address` does not fit in `UInt` or if the slid
+    /// address is zero.
     init?(unslidAddress address: UInt64, vmaddrSlide: Int) {
         guard let address = UInt(exactly: address) else { return nil }
-        let (slid, overflow) = vmaddrSlide >= 0
-            ? address.addingReportingOverflow(UInt(vmaddrSlide))
-            : address.subtractingReportingOverflow(vmaddrSlide.magnitude)
-        guard !overflow else { return nil }
-        self.init(bitPattern: slid)
+        self.init(bitPattern: address &+ UInt(bitPattern: vmaddrSlide))
     }
 }

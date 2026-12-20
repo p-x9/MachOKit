@@ -1093,7 +1093,9 @@ extension MachOFile {
             let segmentVMAddr = segment.virtualMemoryAddress
             if let range = segment.virtualMemoryRange,
                range.contains(vmaddr) {
-                return vmaddr - segmentVMAddr + UInt64(segment.fileOffset)
+                let (offset, overflow) = (vmaddr - segmentVMAddr)
+                    .addingReportingOverflow(UInt64(segment.fileOffset))
+                return overflow ? nil : offset
             }
             if vmaddr < segmentVMAddr,
                segment.segmentName == SEG_TEXT {
