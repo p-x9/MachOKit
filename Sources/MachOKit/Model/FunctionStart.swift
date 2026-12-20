@@ -13,7 +13,8 @@ public struct FunctionStart: Sendable {
     ///
     /// It is the `__TEXT` segment's `vmaddr` plus the accumulated
     /// `LC_FUNCTION_STARTS` deltas, so it equals an offset from the mach
-    /// header only when `__TEXT` starts at vmaddr 0, as in most dylibs.
+    /// header only when `__TEXT` starts at vmaddr 0, as in standalone
+    /// (non-cache) dylibs. Executables usually start at 0x1_0000_0000.
     public let offset: UInt64
 
     /// Creates a function start with the offset described by ``offset``.
