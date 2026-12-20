@@ -306,7 +306,7 @@ extension SectionProtocol {
         let tableSize = size
         return MachOImage.Strings(
             basePointer: basePointer.assumingMemoryBound(to: UInt8.self),
-            offset: Int(bitPattern: basePointer) - Int(bitPattern: machO.ptr),
+            offset: machO.ptr.distance(to: basePointer),
             tableSize: tableSize
         )
     }

@@ -121,10 +121,10 @@ extension MachOImage.ExportTrie {
         info: dyld_info_command,
         ldVersion: Version?
     ) {
-        let fileSlide = Int(linkedit.vmaddr) - Int(text.vmaddr) - Int(linkedit.fileoff)
+        let fileSlide = MachOImage.linkEditFileSlide(text: text, linkedit: linkedit)
         let ptr = ptr
             .advanced(by: Int(info.export_off))
-            .advanced(by: Int(fileSlide))
+            .advanced(by: fileSlide)
             .assumingMemoryBound(to: UInt8.self)
 
         self.init(
@@ -140,10 +140,10 @@ extension MachOImage.ExportTrie {
         info: dyld_info_command,
         ldVersion: Version?
     ) {
-        let fileSlide = Int(linkedit.vmaddr) - Int(text.vmaddr) - Int(linkedit.fileoff)
+        let fileSlide = MachOImage.linkEditFileSlide(text: text, linkedit: linkedit)
         let ptr = ptr
             .advanced(by: Int(info.export_off))
-            .advanced(by: Int(fileSlide))
+            .advanced(by: fileSlide)
             .assumingMemoryBound(to: UInt8.self)
 
         self.init(
