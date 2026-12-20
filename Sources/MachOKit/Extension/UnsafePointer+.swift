@@ -11,9 +11,9 @@ import Foundation
 extension UnsafePointer<UInt8> {
     /// (value, size)
     @_spi(Support)
-    public func readULEB128() -> (UInt, Int) {
-        var value: UInt = 0
-        var shift: UInt = 0
+    public func readULEB128() -> (UInt64, Int) {
+        var value: UInt64 = 0
+        var shift: UInt64 = 0
         var offset: Int = 0
 
         var byte: UInt8 = 0
@@ -21,7 +21,7 @@ extension UnsafePointer<UInt8> {
         repeat {
             byte = advanced(by: offset).pointee
 
-            value += UInt(byte & 0x7F) << shift
+            value += UInt64(byte & 0x7F) << shift
             shift += 7
             offset += 1
         } while byte >= 128
@@ -31,9 +31,9 @@ extension UnsafePointer<UInt8> {
 
     /// (value, size)
     @_spi(Support)
-    public func readSLEB128() -> (Int, Int) {
-        var value: Int = 0
-        var shift: UInt = 0
+    public func readSLEB128() -> (Int64, Int) {
+        var value: Int64 = 0
+        var shift: UInt64 = 0
         var offset: Int = 0
 
         var byte: UInt8 = 0
@@ -41,12 +41,12 @@ extension UnsafePointer<UInt8> {
         repeat {
             byte = advanced(by: offset).pointee
 
-            value += Int(byte & 0x7F) << shift
+            value += Int64(byte & 0x7F) << shift
             shift += 7
             offset += 1
         } while byte >= 128
 
-        if shift < Int.bitWidth, byte & 0x40 != 0 {
+        if shift < Int64.bitWidth, byte & 0x40 != 0 {
             value |= ~0 << shift
         }
 
@@ -57,9 +57,9 @@ extension UnsafePointer<UInt8> {
 extension UnsafePointer<UInt8> {
     /// (value, size), or `nil` if truncated within `maxSize` or overflowing 64 bits
     ///
-    /// Like ld64/dyld, values are decoded as 64-bit and truncated to `UInt` on 32-bit hosts.
+    /// Like ld64/dyld, values are decoded as 64-bit.
     @_spi(Support)
-    public func readULEB128(maxSize: Int) -> (UInt, Int)? {
+    public func readULEB128(maxSize: Int) -> (UInt64, Int)? {
         var value: UInt64 = 0
         var shift: UInt64 = 0
         var offset: Int = 0
@@ -78,14 +78,14 @@ extension UnsafePointer<UInt8> {
             offset += 1
         } while byte >= 128
 
-        return (UInt(truncatingIfNeeded: value), offset)
+        return (value, offset)
     }
 
     /// (value, size), or `nil` if truncated within `maxSize` or overflowing 64 bits
     ///
-    /// Like ld64/dyld, values are decoded as 64-bit and truncated to `Int` on 32-bit hosts.
+    /// Like ld64/dyld, values are decoded as 64-bit.
     @_spi(Support)
-    public func readSLEB128(maxSize: Int) -> (Int, Int)? {
+    public func readSLEB128(maxSize: Int) -> (Int64, Int)? {
         var value: Int64 = 0
         var shift: UInt64 = 0
         var offset: Int = 0
@@ -107,7 +107,7 @@ extension UnsafePointer<UInt8> {
             offset += 1
         } while byte >= 128
 
-        return (Int(truncatingIfNeeded: value), offset)
+        return (value, offset)
     }
 }
 
@@ -131,7 +131,7 @@ extension UnsafePointer<UInt8> {
 // Cursor variants: read at `offset`, bounded by `maxOffset` (exclusive, relative
 // to `self`), advancing `offset` past the value on success.
 extension UnsafePointer<UInt8> {
-    func readULEB128(at offset: inout Int, maxOffset: Int) -> UInt? {
+    func readULEB128(at offset: inout Int, maxOffset: Int) -> UInt64? {
         guard let (value, length) = advanced(by: offset)
             .readULEB128(maxSize: maxOffset - offset) else {
             return nil
@@ -140,7 +140,7 @@ extension UnsafePointer<UInt8> {
         return value
     }
 
-    func readSLEB128(at offset: inout Int, maxOffset: Int) -> Int? {
+    func readSLEB128(at offset: inout Int, maxOffset: Int) -> Int64? {
         guard let (value, length) = advanced(by: offset)
             .readSLEB128(maxSize: maxOffset - offset) else {
             return nil

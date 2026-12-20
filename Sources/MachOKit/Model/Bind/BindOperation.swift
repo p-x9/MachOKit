@@ -148,7 +148,7 @@ extension BindOperation {
             guard let value = basePointer.readULEB128(at: &nextOffset, maxOffset: bindSize) else {
                 return nil
             }
-            return .set_dylib_ordinal_uleb(ordinal: Int(bitPattern: value))
+            return .set_dylib_ordinal_uleb(ordinal: Int(truncatingIfNeeded: value))
 
         case .set_dylib_special_imm:
             let libraryOrdinal: Int32
@@ -176,19 +176,19 @@ extension BindOperation {
             guard let value = basePointer.readSLEB128(at: &nextOffset, maxOffset: bindSize) else {
                 return nil
             }
-            return .set_addend_sleb(addend: value)
+            return .set_addend_sleb(addend: Int(truncatingIfNeeded: value))
 
         case .set_segment_and_offset_uleb:
             guard let value = basePointer.readULEB128(at: &nextOffset, maxOffset: bindSize) else {
                 return nil
             }
-            return .set_segment_and_offset_uleb(segment: UInt(imm), offset: value)
+            return .set_segment_and_offset_uleb(segment: UInt(imm), offset: UInt(truncatingIfNeeded: value))
 
         case .add_addr_uleb:
             guard let value = basePointer.readULEB128(at: &nextOffset, maxOffset: bindSize) else {
                 return nil
             }
-            return .add_addr_uleb(offset: value)
+            return .add_addr_uleb(offset: UInt(truncatingIfNeeded: value))
 
         case .do_bind:
             return .do_bind
@@ -197,7 +197,7 @@ extension BindOperation {
             guard let value = basePointer.readULEB128(at: &nextOffset, maxOffset: bindSize) else {
                 return nil
             }
-            return .do_bind_add_addr_uleb(offset: value)
+            return .do_bind_add_addr_uleb(offset: UInt(truncatingIfNeeded: value))
 
         case .do_bind_add_addr_imm_scaled:
             return .do_bind_add_addr_imm_scaled(scale: UInt(imm))
@@ -211,7 +211,10 @@ extension BindOperation {
                 return nil
             }
 
-            return .do_bind_uleb_times_skipping_uleb(count: count, skip: skip)
+            return .do_bind_uleb_times_skipping_uleb(
+                count: UInt(truncatingIfNeeded: count),
+                skip: UInt(truncatingIfNeeded: skip)
+            )
 
         case .threaded:
             guard let subopcode = BindSubOpcode(rawValue: imm) else {
@@ -224,7 +227,7 @@ extension BindOperation {
                 guard let size = basePointer.readULEB128(at: &nextOffset, maxOffset: bindSize) else {
                     return nil
                 }
-                return .threaded(.threaded_set_bind_ordinal_table_size_uleb(size: Int(bitPattern: size)))
+                return .threaded(.threaded_set_bind_ordinal_table_size_uleb(size: Int(truncatingIfNeeded: size)))
             }
         }
     }

@@ -68,7 +68,7 @@ extension ExportTrieNodeContent: TrieNodeContent {
                 return nil
             }
 
-            content.ordinal = value
+            content.ordinal = UInt(truncatingIfNeeded: value)
 
             guard let string = basePointer.readString(at: &nextOffset, maxOffset: maxOffset) else {
                 return nil
@@ -84,8 +84,8 @@ extension ExportTrieNodeContent: TrieNodeContent {
                 return nil
             }
 
-            content.stub = stub
-            content.resolver = resolver
+            content.stub = UInt(truncatingIfNeeded: stub)
+            content.resolver = UInt(truncatingIfNeeded: resolver)
         } else if flags.contains(.function_variant) {
             guard let symbolOffset = basePointer.readULEB128(at: &nextOffset, maxOffset: maxOffset) else {
                 return nil
@@ -94,14 +94,14 @@ extension ExportTrieNodeContent: TrieNodeContent {
                 return nil
             }
 
-            content.symbolOffset = symbolOffset
-            content.functionVariantTableIndex = functionVariantTableIndex
+            content.symbolOffset = UInt(truncatingIfNeeded: symbolOffset)
+            content.functionVariantTableIndex = UInt(truncatingIfNeeded: functionVariantTableIndex)
         } else {
             guard let value = basePointer.readULEB128(at: &nextOffset, maxOffset: maxOffset) else {
                 return nil
             }
 
-            content.symbolOffset = value
+            content.symbolOffset = UInt(truncatingIfNeeded: value)
         }
 
         return content
