@@ -12,8 +12,10 @@ public protocol SegmentCommandProtocol: LoadCommandWrapper {
     associatedtype SectionType: SectionProtocol
 
     var segmentName: String { get }
-    var virtualMemoryAddress: Int { get }
-    var virtualMemorySize: Int { get }
+    /// Unslid virtual memory address of this segment (`vmaddr`).
+    var virtualMemoryAddress: UInt64 { get }
+    /// Virtual memory size of this segment (`vmsize`).
+    var virtualMemorySize: UInt64 { get }
     var fileOffset: Int { get }
     var fileSize: Int { get }
     var maxProtection: VMProtection { get }
@@ -45,17 +47,16 @@ public protocol SegmentCommandProtocol: LoadCommandWrapper {
 
 extension SegmentCommandProtocol {
     public func startPtr(vmaddrSlide: Int) -> UnsafeRawPointer? {
-        let (address, overflow) = virtualMemoryAddress.addingReportingOverflow(vmaddrSlide)
-        guard !overflow else { return nil }
-        return UnsafeRawPointer(bitPattern: address)
+        UnsafeRawPointer(unslidAddress: virtualMemoryAddress, vmaddrSlide: vmaddrSlide)
     }
 
     public func endPtr(vmaddrSlide: Int) -> UnsafeRawPointer? {
-        guard let start = startPtr(vmaddrSlide: vmaddrSlide) else {
+        guard let start = startPtr(vmaddrSlide: vmaddrSlide),
+              let size = UInt(exactly: virtualMemorySize) else {
             return nil
         }
-        let (address, overflow) = Int(bitPattern: start)
-            .addingReportingOverflow(virtualMemorySize)
+        let (address, overflow) = UInt(bitPattern: start)
+            .addingReportingOverflow(size)
         guard !overflow else { return nil }
         return UnsafeRawPointer(bitPattern: address)
     }
@@ -92,11 +93,11 @@ public struct SegmentCommand: SegmentCommandProtocol {
         .init(tuple: layout.segname)
     }
 
-    public var virtualMemoryAddress: Int {
+    public var virtualMemoryAddress: UInt64 {
         numericCast(layout.vmaddr)
     }
 
-    public var virtualMemorySize: Int {
+    public var virtualMemorySize: UInt64 {
         numericCast(layout.vmsize)
     }
 
@@ -156,12 +157,12 @@ public struct SegmentCommand64: SegmentCommandProtocol {
         .init(tuple: layout.segname)
     }
 
-    public var virtualMemoryAddress: Int {
-        numericCast(layout.vmaddr)
+    public var virtualMemoryAddress: UInt64 {
+        layout.vmaddr
     }
 
-    public var virtualMemorySize: Int {
-        numericCast(layout.vmsize)
+    public var virtualMemorySize: UInt64 {
+        layout.vmsize
     }
 
     public var fileOffset: Int {
@@ -395,7 +396,10 @@ extension SegmentCommand64 {
     }
 }
 
-private func segmentRange<Word: BinaryInteger>(start: Word, size: Word) -> Range<UInt64>? {
+private func segmentRange<Start: BinaryInteger, Size: BinaryInteger>(
+    start: Start,
+    size: Size
+) -> Range<UInt64>? {
     guard let start = UInt64(exactly: start),
           let size = UInt64(exactly: size) else { return nil }
     let (end, overflow) = start.addingReportingOverflow(size)

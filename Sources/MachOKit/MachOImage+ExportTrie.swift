@@ -152,15 +152,19 @@ extension MachOImage.ExportTrie {
         )
     }
 
-    init(
+    init?(
         linkedit: SegmentCommand64,
         export: linkedit_data_command,
         vmaddrSlide: Int,
         ldVersion: Version?
     ) {
-
-        let linkeditStart = vmaddrSlide + Int(linkedit.layout.vmaddr - linkedit.layout.fileoff)
-        let ptr = UnsafeRawPointer(bitPattern: linkeditStart)! // swiftlint:disable:this force_unwrapping
+        guard let linkeditStartPtr = linkedit.startPtr(
+            vmaddrSlide: vmaddrSlide
+        ) else {
+            return nil
+        }
+        let ptr = linkeditStartPtr
+            .advanced(by: -numericCast(linkedit.fileoff))
             .advanced(by: Int(export.dataoff))
             .assumingMemoryBound(to: UInt8.self)
 
@@ -170,14 +174,19 @@ extension MachOImage.ExportTrie {
         )
     }
 
-    init(
+    init?(
         linkedit: SegmentCommand,
         export: linkedit_data_command,
         vmaddrSlide: Int,
         ldVersion: Version?
     ) {
-        let linkeditStart = vmaddrSlide + Int(linkedit.layout.vmaddr - linkedit.layout.fileoff)
-        let ptr = UnsafeRawPointer(bitPattern: linkeditStart)! // swiftlint:disable:this force_unwrapping
+        guard let linkeditStartPtr = linkedit.startPtr(
+            vmaddrSlide: vmaddrSlide
+        ) else {
+            return nil
+        }
+        let ptr = linkeditStartPtr
+            .advanced(by: -numericCast(linkedit.fileoff))
             .advanced(by: Int(export.dataoff))
             .assumingMemoryBound(to: UInt8.self)
 

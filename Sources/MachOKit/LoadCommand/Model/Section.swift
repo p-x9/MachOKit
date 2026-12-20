@@ -13,8 +13,8 @@ public protocol SectionProtocol: LayoutWrapper, Sendable {
     var sectionName: String { get }
     // Segment name this section goes in
     var segmentName: String { get }
-    /// Memory address
-    var address: Int { get }
+    /// Unslid memory address (`addr`)
+    var address: UInt64 { get }
     /// Size in bytes
     var size: Int { get }
     /// FIle offset
@@ -121,8 +121,7 @@ extension SectionProtocol {
     }
 
     public func startPtr(vmaddrSlide: Int) -> UnsafeRawPointer? {
-        let address = vmaddrSlide + address
-        return UnsafeRawPointer(bitPattern: address)
+        UnsafeRawPointer(unslidAddress: address, vmaddrSlide: vmaddrSlide)
     }
 }
 
@@ -146,7 +145,7 @@ extension Section {
         .init(tuple: layout.segname)
     }
 
-    public var address: Int {
+    public var address: UInt64 {
         numericCast(layout.addr)
     }
 
@@ -219,8 +218,8 @@ extension Section64 {
         .init(tuple: layout.segname)
     }
 
-    public var address: Int {
-        numericCast(layout.addr)
+    public var address: UInt64 {
+        layout.addr
     }
 
     public var size: Int {

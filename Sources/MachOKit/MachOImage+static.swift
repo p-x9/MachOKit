@@ -203,7 +203,7 @@ fileprivate extension MachOImage {
     static func closestImage(
         at ptr: UnsafeRawPointer
     ) -> MachOImage? {
-        var bestDistance: Int?
+        var bestDistance: UInt64?
         var result: MachOImage?
 
         for image in images {
@@ -222,21 +222,28 @@ fileprivate extension MachOImage {
 fileprivate extension MachOImage {
     func distanceToClosestSegment(
         from ptr: UnsafeRawPointer
-    ) -> Int? {
+    ) -> UInt64? {
         let slide = vmaddrSlide ?? 0
-        let address = Int(bitPattern: ptr)
-        if slide > address { return nil }
+        let address = UInt(bitPattern: ptr)
 
-        let unslidAddress = address - slide
-
-        var bestDistance: Int?
+        // Compare runtime addresses rather than unslid ones. Removing the
+        // slide from a pointer below the image wraps, which would make a
+        // farther image look closer.
+        var bestDistance: UInt64?
         for segment in segments {
-            if segment.contains(unslidAddress: numericCast(unslidAddress)) {
+            guard let start = segment.startPtr(vmaddrSlide: slide),
+                  let end = segment.endPtr(vmaddrSlide: slide) else {
+                continue
+            }
+            let lowerBound = UInt(bitPattern: start)
+            let upperBound = UInt(bitPattern: end)
+            if lowerBound <= address, address < upperBound {
                 return 0
             }
-            let distance = min(
-                abs(segment.virtualMemoryAddress - unslidAddress),
-                abs(segment.virtualMemoryAddress + segment.virtualMemorySize - unslidAddress)
+            let distance = UInt64(
+                address < lowerBound
+                    ? lowerBound - address
+                    : address - upperBound
             )
             if distance < bestDistance ?? .max {
                 bestDistance = distance

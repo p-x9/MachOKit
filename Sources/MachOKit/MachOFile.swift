@@ -932,8 +932,8 @@ extension MachOFile {
         length: Int,
         linkedit: any SegmentCommandProtocol
     ) -> File.FileSlice? {
-        guard let linkeditAddress = UInt64(exactly: linkedit.virtualMemoryAddress),
-              let offsetInLinkedit = UInt64(exactly: offset - linkedit.fileOffset),
+        let linkeditAddress = linkedit.virtualMemoryAddress
+        guard let offsetInLinkedit = UInt64(exactly: offset - linkedit.fileOffset),
               let length64 = UInt64(exactly: length) else {
             return nil
         }
@@ -1090,10 +1090,12 @@ extension MachOFile {
         in segments: Segments
     ) -> UInt64? where Segments.Element: SegmentCommandProtocol {
         for segment in segments {
-            let segmentVMAddr = UInt64(segment.virtualMemoryAddress)
-            if segmentVMAddr <= vmaddr,
-               vmaddr < segmentVMAddr + UInt64(segment.virtualMemorySize) {
-                return vmaddr + UInt64(segment.fileOffset) - segmentVMAddr
+            let segmentVMAddr = segment.virtualMemoryAddress
+            if let range = segment.virtualMemoryRange,
+               range.contains(vmaddr) {
+                let (offset, overflow) = (vmaddr - segmentVMAddr)
+                    .addingReportingOverflow(UInt64(segment.fileOffset))
+                return overflow ? nil : offset
             }
             if vmaddr < segmentVMAddr,
                segment.segmentName == SEG_TEXT {

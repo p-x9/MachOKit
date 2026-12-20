@@ -81,8 +81,10 @@ extension ObjCStub {
         guard machO.contains(unslidAddress: selectorReference),
               machO.contains(unslidAddress: referenceEnd),
               let slide = machO.vmaddrSlide,
-              let runtimeAddress = adding(slide, to: selectorReference),
-              let reference = UnsafeRawPointer(bitPattern: UInt(runtimeAddress)) else {
+              let reference = UnsafeRawPointer(
+                unslidAddress: selectorReference,
+                vmaddrSlide: slide
+              ) else {
             return nil
         }
 
@@ -123,14 +125,5 @@ extension ObjCStub {
             return nil
         }
         return string.cache.fileHandle.readString(offset: string.value)
-    }
-
-    private func adding(_ delta: Int, to address: UInt64) -> UInt64? {
-        if delta >= 0 {
-            let (result, overflow) = address.addingReportingOverflow(UInt64(delta))
-            return overflow ? nil : result
-        }
-        let (result, overflow) = address.subtractingReportingOverflow(UInt64(delta.magnitude))
-        return overflow ? nil : result
     }
 }
