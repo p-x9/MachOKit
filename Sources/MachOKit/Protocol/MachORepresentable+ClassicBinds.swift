@@ -122,7 +122,7 @@ extension MachORepresentable where IndirectSymbols.Index == Int {
                 }
                 guard let offset = UInt64(exactly: info.r_address) else { continue }
                 let (address, overflow) = extRelocBase.addingReportingOverflow(offset)
-                guard !overflow, let bindAddress = UInt(exactly: address) else { continue }
+                guard !overflow else { continue }
                 let symbol = symbols[AnyIndex(symbolIndex)]
                 // dyld's forEachBind reads an addend from the slot for pointer
                 // relocations (r_type 0 on every architecture). As built for the app
@@ -149,7 +149,7 @@ extension MachORepresentable where IndirectSymbols.Index == Int {
                 result.append(
                     .init(
                         type: .relocation(type),
-                        address: bindAddress,
+                        address: address,
                         symbolIndex: symbolIndex,
                         addend: numericCast(addend)
                     )
@@ -209,10 +209,9 @@ extension MachORepresentable where IndirectSymbols.Index == Int {
         return lowerBound ..< lowerBound + count
     }
 
-    /// Returns the unslid address of a slot in a section, or `nil` if it cannot be represented.
-    private func _classicBindAddress(in section: any SectionProtocol, offset: UInt64) -> UInt? {
+    /// Returns the unslid address of a slot in a section, or `nil` if it overflows.
+    private func _classicBindAddress(in section: any SectionProtocol, offset: UInt64) -> UInt64? {
         let (address, overflow) = section.address.addingReportingOverflow(offset)
-        guard !overflow else { return nil }
-        return UInt(exactly: address)
+        return overflow ? nil : address
     }
 }

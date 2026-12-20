@@ -932,14 +932,13 @@ extension MachOFile {
         length: Int,
         linkedit: any SegmentCommandProtocol
     ) -> File.FileSlice? {
-        let linkeditAddress = linkedit.virtualMemoryAddress
         guard let offsetInLinkedit = UInt64(exactly: offset - linkedit.fileOffset),
-              let length64 = UInt64(exactly: length) else {
+              let length64 = UInt64(exactly: length),
+              let address = linkedit.unslidAddress(atOffset: offsetInLinkedit) else {
             return nil
         }
-        let (address, overflow) = linkeditAddress.addingReportingOverflow(offsetInLinkedit)
         let (endAddress, endOverflow) = address.addingReportingOverflow(length64)
-        guard !overflow, !endOverflow else { return nil }
+        guard !endOverflow else { return nil }
         let range = address..<endAddress
 
         // The subcache file that holds the header

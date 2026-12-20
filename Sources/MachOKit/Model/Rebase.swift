@@ -129,20 +129,26 @@ extension Rebase {
 }
 
 extension Rebase {
-    public func address(in machO: MachOImage) -> UInt? {
+    /// Unslid virtual memory address of the location: the segment's
+    /// `vmaddr` plus ``segmentOffset``, or `nil` if the segment is missing
+    /// or the sum overflows.
+    public func address(in machO: MachOImage) -> UInt64? {
         if machO.is64Bit, let segment = segment64(in: machO) {
-            return UInt(segment.vmaddr) + segmentOffset
+            return segment.unslidAddress(atOffset: UInt64(segmentOffset))
         } else if let segment = segment32(in: machO) {
-            return UInt(segment.vmaddr) + segmentOffset
+            return segment.unslidAddress(atOffset: UInt64(segmentOffset))
         }
         return nil
     }
 
-    public func address(in machO: MachOFile) -> UInt? {
+    /// Unslid virtual memory address of the location: the segment's
+    /// `vmaddr` plus ``segmentOffset``, or `nil` if the segment is missing
+    /// or the sum overflows.
+    public func address(in machO: MachOFile) -> UInt64? {
         if machO.is64Bit, let segment = segment64(in: machO) {
-            return UInt(segment.vmaddr) + segmentOffset
+            return segment.unslidAddress(atOffset: UInt64(segmentOffset))
         } else if let segment = segment32(in: machO) {
-            return UInt(segment.vmaddr) + segmentOffset
+            return segment.unslidAddress(atOffset: UInt64(segmentOffset))
         }
         return nil
     }
