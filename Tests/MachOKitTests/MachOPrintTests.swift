@@ -606,8 +606,8 @@ extension MachOPrintTests {
             dladdr(address, &info)
 
             // Not always matched.
-            let diff = UInt(bitPattern: address) - UInt(bitPattern: info.dli_saddr)
-            if diff != 0 {
+            let diff = info.dli_saddr.map { UnsafeRawPointer($0).distance(to: address) }
+            if let diff, diff != 0 {
                 print("dladdr diff", diff)
             }
         }

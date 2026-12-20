@@ -397,7 +397,7 @@ extension DyldCacheLoaded {
 
         return .load(
             from: start,
-            offset: Int(bitPattern: start) - Int(bitPattern: ptr)
+            offset: ptr.distance(to: start)
         )
     }
 

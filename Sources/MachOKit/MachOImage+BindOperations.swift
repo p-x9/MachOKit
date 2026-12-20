@@ -27,10 +27,10 @@ extension MachOImage.BindOperations {
         info: dyld_info_command,
         kind: BindOperationsKind = .normal
     ) {
-        let fileSlide = Int(linkedit.vmaddr) - Int(text.vmaddr) - Int(linkedit.fileoff)
+        let fileSlide = MachOImage.linkEditFileSlide(text: text, linkedit: linkedit)
         let ptr = ptr
             .advanced(by: Int(kind.bindOffset(of: info)))
-            .advanced(by: Int(fileSlide))
+            .advanced(by: fileSlide)
             .assumingMemoryBound(to: UInt8.self)
 
         self.init(basePointer: ptr, bindSize: Int(kind.bindSize(of: info)))
@@ -43,10 +43,10 @@ extension MachOImage.BindOperations {
         info: dyld_info_command,
         kind: BindOperationsKind = .normal
     ) {
-        let fileSlide = Int(linkedit.vmaddr) - Int(text.vmaddr) - Int(linkedit.fileoff)
+        let fileSlide = MachOImage.linkEditFileSlide(text: text, linkedit: linkedit)
         let ptr = ptr
             .advanced(by: Int(kind.bindOffset(of: info)))
-            .advanced(by: Int(fileSlide))
+            .advanced(by: fileSlide)
             .assumingMemoryBound(to: UInt8.self)
 
         self.init(basePointer: ptr, bindSize: Int(kind.bindSize(of: info)))

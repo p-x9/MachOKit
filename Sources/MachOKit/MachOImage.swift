@@ -355,7 +355,7 @@ extension MachOImage {
         return .init(
             basePointer: start
                 .assumingMemoryBound(to: UInt16.self),
-            offset: Int(bitPattern: start) - Int(bitPattern: ptr),
+            offset: ptr.distance(to: start),
             tableSize: numericCast(section.size)
         )
     }
@@ -554,7 +554,7 @@ extension MachOImage {
         inSection sectionNumber: Int = 0,
         isGlobalOnly: Bool = false
     ) -> Symbol? {
-        let offset = Int(bitPattern: address) - Int(bitPattern: ptr)
+        let offset = ptr.distance(to: address)
         return closestSymbol(
             at: offset,
             inSection: sectionNumber,
@@ -575,7 +575,7 @@ extension MachOImage {
         inSection sectionNumber: Int = 0,
         isGlobalOnly: Bool = false
     ) -> [Symbol] {
-        let offset = Int(bitPattern: address) - Int(bitPattern: ptr)
+        let offset = ptr.distance(to: address)
         return closestSymbols(
             at: offset,
             inSection: sectionNumber,
@@ -592,7 +592,7 @@ extension MachOImage {
         for address: UnsafeRawPointer,
         isGlobalOnly: Bool = false
     ) -> Symbol? {
-        let offset = Int(bitPattern: address) - Int(bitPattern: ptr)
+        let offset = ptr.distance(to: address)
         return symbol(for: offset, isGlobalOnly: isGlobalOnly)
     }
 
@@ -608,7 +608,7 @@ extension MachOImage {
         for address: UnsafeRawPointer,
         isGlobalOnly: Bool = false
     ) -> [Symbol] {
-        let offset = Int(bitPattern: address) - Int(bitPattern: ptr)
+        let offset = ptr.distance(to: address)
         return symbols(for: offset, isGlobalOnly: isGlobalOnly)
     }
 }
@@ -795,6 +795,49 @@ extension MachOImage {
 }
 
 extension MachOImage {
+    /// Byte offset from the mach header to file offset 0 as mapped through
+    /// `__LINKEDIT`: `linkedit.vmaddr - text.vmaddr - linkedit.fileoff`.
+    ///
+    /// Add a `__LINKEDIT` file offset (such as `symoff`) to it to get that
+    /// data's offset from the header. It is computed with wrapping
+    /// arithmetic at pointer width, like `vmaddrSlide`, and may be negative.
+    static func linkEditFileSlide(
+        text: SegmentCommand64,
+        linkedit: SegmentCommand64
+    ) -> Int {
+        _linkEditFileSlide(
+            textVMAddr: text.layout.vmaddr,
+            linkeditVMAddr: linkedit.layout.vmaddr,
+            linkeditFileOffset: linkedit.layout.fileoff
+        )
+    }
+
+    /// The 32-bit form of `linkEditFileSlide(text:linkedit:)`.
+    static func linkEditFileSlide(
+        text: SegmentCommand,
+        linkedit: SegmentCommand
+    ) -> Int {
+        _linkEditFileSlide(
+            textVMAddr: UInt64(text.layout.vmaddr),
+            linkeditVMAddr: UInt64(linkedit.layout.vmaddr),
+            linkeditFileOffset: UInt64(linkedit.layout.fileoff)
+        )
+    }
+
+    private static func _linkEditFileSlide(
+        textVMAddr: UInt64,
+        linkeditVMAddr: UInt64,
+        linkeditFileOffset: UInt64
+    ) -> Int {
+        Int(
+            bitPattern: UInt(
+                truncatingIfNeeded: linkeditVMAddr &- textVMAddr &- linkeditFileOffset
+            )
+        )
+    }
+}
+
+extension MachOImage {
     /// Resolves a file-offset range within the image's file-backed `__LINKEDIT`.
     /// Assumes the image's segment mappings are valid, as with other image reads.
     internal func _ptrForLinkEditData(
@@ -823,9 +866,11 @@ extension MachOImage {
             return nil
         }
 
-        let (start, startOverflow) = Int(bitPattern: segmentStart)
-            .addingReportingOverflow(relativeOffset)
-        let (_, pointerEndOverflow) = start.addingReportingOverflow(length)
+        // Runtime addresses are unsigned, so check against the top of the
+        // address space rather than Int.max.
+        let (start, startOverflow) = UInt(bitPattern: segmentStart)
+            .addingReportingOverflow(UInt(relativeOffset))
+        let (_, pointerEndOverflow) = start.addingReportingOverflow(UInt(length))
         guard !startOverflow, !pointerEndOverflow else { return nil }
         return UnsafeRawPointer(bitPattern: start)
     }

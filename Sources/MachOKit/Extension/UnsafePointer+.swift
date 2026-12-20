@@ -118,7 +118,7 @@ extension UnsafePointer<UInt8> {
               let terminator = memchr(self, 0, maxSize) else {
             return nil
         }
-        let length = Int(bitPattern: terminator) - Int(bitPattern: self)
+        let length = UnsafeRawPointer(self).distance(to: terminator)
         let string = String(
             decoding: UnsafeBufferPointer(start: self, count: length),
             as: UTF8.self
@@ -161,7 +161,7 @@ extension UnsafePointer<UInt8> {
 
 extension UnsafePointer<CChar> {
     func readString() -> (String, Int) {
-        let offset = Int(bitPattern: strchr(self, 0)) + 1 - Int(bitPattern: self)
+        let offset = UnsafeRawPointer(self).distance(to: strchr(self, 0)) + 1
         let string = String(cString: self)
 
         return (string, offset)
@@ -181,7 +181,7 @@ extension UnsafePointer where Pointee: FixedWidthInteger {
         as encoding: Encoding.Type
     ) -> (String, Int) where Pointee == Encoding.CodeUnit {
         let nullTerminator = findNullTerminator()
-        let offset = Int(bitPattern: nullTerminator) + MemoryLayout<Pointee>.size - Int(bitPattern: self)
+        let offset = UnsafeRawPointer(self).distance(to: nullTerminator) + MemoryLayout<Pointee>.size
         let string = String(decodingCString: self, as: Encoding.self)
 
         return (string, offset)

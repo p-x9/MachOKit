@@ -63,13 +63,13 @@ extension MachOImage {
             linkedit: SegmentCommand64,
             symtab: LoadCommandInfo<symtab_command>
         ) {
-            let fileSlide: Int = numericCast(linkedit.vmaddr) - numericCast(text.vmaddr) - numericCast(linkedit.fileoff)
+            let fileSlide = MachOImage.linkEditFileSlide(text: text, linkedit: linkedit)
 
             stringBase = ptr
                 .advanced(by: numericCast(symtab.stroff))
                 .advanced(by: fileSlide)
                 .assumingMemoryBound(to: CChar.self)
-            addressStart = -numericCast(text.vmaddr)
+            addressStart = Int(bitPattern: 0 &- UInt(truncatingIfNeeded: text.layout.vmaddr))
             symbols = ptr
                 .advanced(by: numericCast(symtab.symoff))
                 .advanced(by: fileSlide)
@@ -113,13 +113,13 @@ extension MachOImage {
             linkedit: SegmentCommand,
             symtab: LoadCommandInfo<symtab_command>
         ) {
-            let fileSlide: Int = numericCast(linkedit.vmaddr) - numericCast(text.vmaddr) - numericCast(linkedit.fileoff)
+            let fileSlide = MachOImage.linkEditFileSlide(text: text, linkedit: linkedit)
 
             stringBase = ptr
                 .advanced(by: numericCast(symtab.stroff))
                 .advanced(by: fileSlide)
                 .assumingMemoryBound(to: CChar.self)
-            addressStart = -numericCast(text.vmaddr)
+            addressStart = Int(bitPattern: 0 &- UInt(truncatingIfNeeded: text.layout.vmaddr))
             symbols = ptr
                 .advanced(by: numericCast(symtab.symoff))
                 .advanced(by: fileSlide)
