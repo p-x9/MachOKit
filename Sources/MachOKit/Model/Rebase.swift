@@ -134,9 +134,9 @@ extension Rebase {
     /// or the sum overflows.
     public func address(in machO: MachOImage) -> UInt64? {
         if machO.is64Bit, let segment = segment64(in: machO) {
-            return segment.unslidAddress(atOffset: segmentOffset)
+            return segment.unslidAddress(atOffset: UInt64(segmentOffset))
         } else if let segment = segment32(in: machO) {
-            return segment.unslidAddress(atOffset: segmentOffset)
+            return segment.unslidAddress(atOffset: UInt64(segmentOffset))
         }
         return nil
     }
@@ -146,9 +146,9 @@ extension Rebase {
     /// or the sum overflows.
     public func address(in machO: MachOFile) -> UInt64? {
         if machO.is64Bit, let segment = segment64(in: machO) {
-            return segment.unslidAddress(atOffset: segmentOffset)
+            return segment.unslidAddress(atOffset: UInt64(segmentOffset))
         } else if let segment = segment32(in: machO) {
-            return segment.unslidAddress(atOffset: segmentOffset)
+            return segment.unslidAddress(atOffset: UInt64(segmentOffset))
         }
         return nil
     }
