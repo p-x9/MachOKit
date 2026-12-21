@@ -11,7 +11,7 @@ import Foundation
 public struct Rebase: Sendable {
     public let type: RebaseType
     public let segmentIndex: Int
-    public let segmentOffset: UInt
+    public let segmentOffset: UInt64
     /// The number of bytes at the location that the rebase slides.
     ///
     /// Opcode-based `.pointer` rebases use the image's pointer width. Classic
@@ -26,7 +26,7 @@ public struct Rebase: Sendable {
     public init(
         type: RebaseType,
         segmentIndex: Int,
-        segmentOffset: UInt,
+        segmentOffset: UInt64,
         is64BitPointer: Bool
     ) {
         self.type = type
@@ -61,70 +61,28 @@ extension Rebase {
 extension Rebase {
     public func section64(in machO: MachOImage) -> Section64? {
         guard let segment = segment64(in: machO) else { return nil  }
-        let sections = segment.sections(cmdsStart: machO.cmdsStartPtr)
-
-        let segmentStart = UInt(segment.vmaddr)
-        return sections.first(where: { section in
-            let offset = UInt(section.layout.offset)
-            let size = UInt(section.layout.size)
-            if offset <= segmentStart + segmentOffset &&
-                segmentStart + segmentOffset < offset + size {
-                return true
-            } else {
-                return false
-            }
-        })
+        return segment.section(
+            at: segmentOffset,
+            cmdsStart: machO.cmdsStartPtr
+        )
     }
 
     public func section32(in machO: MachOImage) -> Section? {
         guard let segment = segment32(in: machO) else { return nil  }
-        let sections = segment.sections(cmdsStart: machO.cmdsStartPtr)
-
-        let segmentStart = UInt(segment.vmaddr)
-        return sections.first(where: { section in
-            let offset = UInt(section.layout.offset)
-            let size = UInt(section.layout.size)
-            if offset <= segmentStart + segmentOffset &&
-                segmentStart + segmentOffset < offset + size {
-                return true
-            } else {
-                return false
-            }
-        })
+        return segment.section(
+            at: segmentOffset,
+            cmdsStart: machO.cmdsStartPtr
+        )
     }
 
     public func section64(in machO: MachOFile) -> Section64? {
         guard let segment = segment64(in: machO) else { return nil }
-        let sections = segment.sections(in: machO)
-
-        let segmentStart = UInt(segment.fileoff)
-        return sections.first(where: { section in
-            let offset = UInt(section.layout.offset)
-            let size = UInt(section.layout.size)
-            if offset <= segmentStart + segmentOffset &&
-                segmentStart + segmentOffset < offset + size {
-                return true
-            } else {
-                return false
-            }
-        })
+        return segment.section(at: segmentOffset, in: machO)
     }
 
     public func section32(in machO: MachOFile) -> Section? {
         guard let segment = segment32(in: machO) else { return nil  }
-        let sections = segment.sections(in: machO)
-
-        let segmentStart = UInt(segment.fileoff)
-        return sections.first(where: { section in
-            let offset = UInt(section.layout.offset)
-            let size = UInt(section.layout.size)
-            if offset <= segmentStart + segmentOffset &&
-                segmentStart + segmentOffset < offset + size {
-                return true
-            } else {
-                return false
-            }
-        })
+        return segment.section(at: segmentOffset, in: machO)
     }
 }
 
@@ -134,9 +92,9 @@ extension Rebase {
     /// or the sum overflows.
     public func address(in machO: MachOImage) -> UInt64? {
         if machO.is64Bit, let segment = segment64(in: machO) {
-            return segment.unslidAddress(atOffset: UInt64(segmentOffset))
+            return segment.unslidAddress(atOffset: segmentOffset)
         } else if let segment = segment32(in: machO) {
-            return segment.unslidAddress(atOffset: UInt64(segmentOffset))
+            return segment.unslidAddress(atOffset: segmentOffset)
         }
         return nil
     }
@@ -146,9 +104,9 @@ extension Rebase {
     /// or the sum overflows.
     public func address(in machO: MachOFile) -> UInt64? {
         if machO.is64Bit, let segment = segment64(in: machO) {
-            return segment.unslidAddress(atOffset: UInt64(segmentOffset))
+            return segment.unslidAddress(atOffset: segmentOffset)
         } else if let segment = segment32(in: machO) {
-            return segment.unslidAddress(atOffset: UInt64(segmentOffset))
+            return segment.unslidAddress(atOffset: segmentOffset)
         }
         return nil
     }

@@ -36,6 +36,6 @@ extension FunctionStart {
             return nil
         }
 
-        return .init(offset: lastFunctionOffset &+ UInt64(additionalOffset))
+        return .init(offset: lastFunctionOffset &+ additionalOffset)
     }
 }

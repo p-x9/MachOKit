@@ -59,13 +59,13 @@ extension TrieNode {
 
         let offset = nextOffset
         guard let terminalSize = basePointer.readULEB128(at: &nextOffset, maxOffset: trieSize),
-              terminalSize <= UInt(trieSize - nextOffset) else {
+              terminalSize <= UInt64(trieSize - nextOffset) else {
             return nil
         }
 
         var entry = TrieNode(
             offset: offset,
-            terminalSize: terminalSize,
+            terminalSize: UInt(terminalSize),
             content: nil,
             children: []
         )
@@ -93,11 +93,11 @@ extension TrieNode {
         for _ in 0..<numberOfChildren {
             guard let string = basePointer.readString(at: &childrenOffset, maxOffset: trieSize),
                   let value = basePointer.readULEB128(at: &childrenOffset, maxOffset: trieSize),
-                  value < UInt(trieSize) else {
+                  value < UInt64(trieSize) else {
                 return nil
             }
 
-            let child = TrieNode.Child(label: string, offset: value)
+            let child = TrieNode.Child(label: string, offset: UInt(value))
             entry.children.append(child)
         }
 

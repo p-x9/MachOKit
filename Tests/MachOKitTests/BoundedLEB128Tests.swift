@@ -7,25 +7,25 @@ import XCTest
 @_spi(Support) @testable import MachOKit
 
 final class BoundedLEB128Tests: XCTestCase {
-    private func uleb(_ bytes: [UInt8], maxSize: Int? = nil) -> (UInt, Int)? {
+    private func uleb(_ bytes: [UInt8], maxSize: Int? = nil) -> (UInt64, Int)? {
         bytes.withUnsafeBufferPointer {
             $0.baseAddress!.readULEB128(maxSize: maxSize ?? bytes.count)
         }
     }
 
-    private func sleb(_ bytes: [UInt8], maxSize: Int? = nil) -> (Int, Int)? {
+    private func sleb(_ bytes: [UInt8], maxSize: Int? = nil) -> (Int64, Int)? {
         bytes.withUnsafeBufferPointer {
             $0.baseAddress!.readSLEB128(maxSize: maxSize ?? bytes.count)
         }
     }
 
     func testULEB128() {
-        let vectors: [([UInt8], UInt)] = [
+        let vectors: [([UInt8], UInt64)] = [
             ([0x00], 0),
             ([0x80, 0x01], 128),
             ([0xE5, 0x8E, 0x26], 624485),
             ([0x85, 0x80, 0x80, 0x80, 0x00], 5),
-            ([UInt8](repeating: 0xFF, count: 9) + [0x01], UInt(truncatingIfNeeded: UInt64.max))
+            ([UInt8](repeating: 0xFF, count: 9) + [0x01], UInt64.max)
         ]
         for (bytes, value) in vectors {
             // trailing bytes must not be consumed
@@ -54,13 +54,13 @@ final class BoundedLEB128Tests: XCTestCase {
     }
 
     func testSLEB128() {
-        let vectors: [([UInt8], Int)] = [
+        let vectors: [([UInt8], Int64)] = [
             ([0x02], 2),
             ([0x7F], -1),
             ([0x80, 0x7F], -128),
             ([0xC0, 0xBB, 0x78], -123456),
-            ([UInt8](repeating: 0xFF, count: 9) + [0x00], Int(truncatingIfNeeded: Int64.max)),
-            ([UInt8](repeating: 0x80, count: 9) + [0x7F], Int(truncatingIfNeeded: Int64.min))
+            ([UInt8](repeating: 0xFF, count: 9) + [0x00], Int64.max),
+            ([UInt8](repeating: 0x80, count: 9) + [0x7F], Int64.min)
         ]
         for (bytes, value) in vectors {
             let actual = sleb(bytes + [0xFF, 0xFF])
@@ -169,8 +169,8 @@ extension BoundedLEB128Tests {
               case let .add_addr_uleb(rebaseOffset) = rebase([rebaseAddAddr] + delta) else {
             return XCTFail("add_addr_uleb")
         }
-        XCTAssertEqual(bindOffset, UInt(bitPattern: -8))
-        XCTAssertEqual(rebaseOffset, UInt(bitPattern: -8))
+        XCTAssertEqual(bindOffset, UInt64(bitPattern: -8))
+        XCTAssertEqual(rebaseOffset, UInt64(bitPattern: -8))
     }
 
     func testRebaseOperationStaysInsideOpcodeStream() {
