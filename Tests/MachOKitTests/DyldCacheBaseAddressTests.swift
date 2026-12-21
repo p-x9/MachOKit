@@ -91,6 +91,79 @@ final class DyldCacheBaseAddressTests: XCTestCase {
         }
     }
 
+    func testLoadedCacheAppliesNegativeSlides() throws {
+        try XCTSkipUnless(Int.bitWidth == 64)
+        // The mapping's unslid address is above where the cache is loaded,
+        // so the slide is negative. 1 << 63 also makes it Int.min.
+        let cases: [(distance: UInt64, slide: Int)] = [
+            (0x1000_0000, -0x1000_0000),
+            (1 << 63, .min)
+        ]
+        for (distance, slide) in cases {
+            try withLoadedCache(
+                mappingAddress: { UInt64(UInt(bitPattern: $0)) &+ distance },
+                configure: { header, base in
+                    header.dylibsTrieAddr = base + 0x800
+                    header.dylibsTrieSize = 0x10
+                    header.programTrieAddr = base + 0x880
+                    header.programTrieSize = 0x10
+                    header.dylibsPBLSetAddr = base + 0x900
+                    header.functionVariantInfoAddr = base + 0xA00
+                    header.functionVariantInfoSize = 0x10
+                    header.programsPBLSetPoolAddr = base + 0xB00
+                    header.programsPBLSetPoolSize = 0x100
+                }
+            ) { cache, ptr in
+                XCTAssertEqual(cache.slide, slide)
+                XCTAssertEqual(cache.dylibsTrie?.basePointer, ptr + 0x800)
+                XCTAssertEqual(cache.programsTrie?.basePointer, ptr + 0x880)
+                XCTAssertEqual(cache.dylibsPrebuiltLoaderSet?.address, Int(bitPattern: ptr + 0x900))
+                XCTAssertEqual(cache.functionVariantInfo?.address, Int(bitPattern: ptr + 0xA00))
+                XCTAssertEqual(
+                    cache.prebuiltLoaderSet(for: .init(name: "", offset: 0x10))?.address,
+                    Int(bitPattern: ptr + 0xB10)
+                )
+            }
+        }
+    }
+
+    func testLoadedCacheReturnsNilWhenSlidAddressIsZero() throws {
+        try XCTSkipUnless(Int.bitWidth == 64)
+        let distance: UInt64 = 0x1000_0000
+        try withLoadedCache(
+            mappingAddress: { UInt64(UInt(bitPattern: $0)) &+ distance },
+            configure: { header, _ in
+                // Adding the slide (-distance) gives address 0.
+                header.dylibsTrieAddr = distance
+                header.dylibsTrieSize = 0x10
+                header.functionVariantInfoAddr = distance
+                header.functionVariantInfoSize = 0x10
+            }
+        ) { cache, _ in
+            XCTAssertNil(cache.dylibsTrie)
+            XCTAssertNil(cache.functionVariantInfo)
+        }
+    }
+
+    private func withLoadedCache(
+        mappingAddress: (UnsafeRawPointer) -> UInt64,
+        configure: (inout dyld_cache_header, UInt64) -> Void,
+        _ body: (DyldCacheLoaded, UnsafeRawPointer) throws -> Void
+    ) throws {
+        let size = 0x1000
+        let buffer = UnsafeMutableRawPointer.allocate(byteCount: size, alignment: 0x1000)
+        defer { buffer.deallocate() }
+        let ptr = UnsafeRawPointer(buffer)
+
+        let base = mappingAddress(ptr)
+        var header = makeHeader(mappingOffset: MemoryLayout<dyld_cache_header>.size)
+        configure(&header, base)
+        let data = makeCache(header: header, mappingAddress: base)
+        data.copyBytes(to: buffer.assumingMemoryBound(to: UInt8.self), count: size)
+
+        try body(DyldCacheLoaded(ptr: ptr), ptr)
+    }
+
     private func assertTableRead<Cache: _DyldCacheFileRepresentable>(
         in cache: Cache,
         at tableOffset: Int
