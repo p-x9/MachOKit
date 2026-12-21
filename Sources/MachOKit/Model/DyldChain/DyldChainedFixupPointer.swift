@@ -109,6 +109,8 @@ extension DyldChainedFixupPointer {
     }
 
     // https://github.com/apple-oss-distributions/dyld/blob/d552c40cd1de105f0ec95008e0e0c0972de43456/common/MachOLayout.cpp#L2087
+    /// Returns `nil` when the target lies below `preferedLoadAddress`.
+    /// dyld wraps here, but a negative runtime offset cannot be returned as `UInt64`.
     private func _rebaseTargetRuntimeOffset(
         cache: DyldCache?,
         machO: MachOFile?,
@@ -128,26 +130,34 @@ extension DyldChainedFixupPointer {
             if rebase.isAuth {
                 return numericCast(rebase.target)
             } else {
-                var unpacked = rebase.unpackedTarget
+                let unpacked = rebase.unpackedTarget
                 if [.arm64e, .arm64e_firmware].contains(format) {
-                    unpacked -= preferedLoadAddress
+                    return Self.runtimeOffset(
+                        of: unpacked,
+                        preferedLoadAddress: preferedLoadAddress
+                    )
                 }
                 return unpacked
             }
         case ._64: fallthrough
         case ._64_offset:
-            var unpacked = rebase.unpackedTarget
+            let unpacked = rebase.unpackedTarget
             if format == ._64 {
-                unpacked -= preferedLoadAddress
+                return Self.runtimeOffset(
+                    of: unpacked,
+                    preferedLoadAddress: preferedLoadAddress
+                )
             }
             return unpacked
         case ._64_kernel_cache: fallthrough
         case .x86_64_kernel_cache:
             return numericCast(rebase.target)
-        case ._32:
-            return numericCast(rebase.target) - preferedLoadAddress
+        case ._32: fallthrough
         case ._32_firmware:
-            return numericCast(rebase.target) - preferedLoadAddress
+            return Self.runtimeOffset(
+                of: numericCast(rebase.target),
+                preferedLoadAddress: preferedLoadAddress
+            )
         case .arm64e_shared_cache:
             return numericCast(rebase.target)
         case .arm64e_segmented(let info): // FIXME: Check when new dylds are released.
@@ -165,13 +175,25 @@ extension DyldChainedFixupPointer {
                 targetSegOffset = rebase.layout.targetSegOffset
                 targetSegIndex = rebase.layout.targetSegIndex
             }
-            guard let segment = machO.segments.element(at: numericCast(targetSegIndex)) else {
+            guard let segment = machO.segments.element(at: numericCast(targetSegIndex)),
+                  let target = segment.unslidAddress(atOffset: numericCast(targetSegOffset)) else {
                 return nil
             }
-            return segment.virtualMemoryAddress - preferedLoadAddress + numericCast(targetSegOffset)
+            return Self.runtimeOffset(
+                of: target,
+                preferedLoadAddress: preferedLoadAddress
+            )
         default:
             return nil
         }
+    }
+
+    private static func runtimeOffset(
+        of target: UInt64,
+        preferedLoadAddress: UInt64
+    ) -> UInt64? {
+        let (offset, overflow) = target.subtractingReportingOverflow(preferedLoadAddress)
+        return overflow ? nil : offset
     }
 
     public func rebaseTargetRuntimeOffset(for machO: MachOFile) -> UInt64? {
