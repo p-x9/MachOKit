@@ -303,9 +303,9 @@ extension SegmentCommand64 {
 extension SegmentCommand {
     /// Compares unslid addresses, since `offset` is a VM offset into the segment
     /// and section file offsets differ from VM addresses in most images.
-    private func _section(
+    private func _section<Sections: Sequence<Section>>(
         at offset: UInt64,
-        sections: any Sequence<Section>
+        sections: Sections
     ) -> Section? {
         guard let address = unslidAddress(atOffset: offset) else { return nil }
         return sections.first(where: { section in
@@ -351,9 +351,9 @@ extension SegmentCommand {
 extension SegmentCommand64 {
     /// Compares unslid addresses, since `offset` is a VM offset into the segment
     /// and section file offsets differ from VM addresses in most images.
-    private func _section(
+    private func _section<Sections: Sequence<Section64>>(
         at offset: UInt64,
-        sections: any Sequence<Section64>
+        sections: Sections
     ) -> Section64? {
         guard let address = unslidAddress(atOffset: offset) else { return nil }
         return sections.first(where: { section in
