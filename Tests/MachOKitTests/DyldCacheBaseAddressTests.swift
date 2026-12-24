@@ -171,7 +171,7 @@ final class DyldCacheBaseAddressTests: XCTestCase {
         in cache: Cache,
         at tableOffset: Int
     ) throws {
-        let reader = try XCTUnwrap(_ObjCHashTableFileReader(cache: cache, tableOffset: tableOffset))
+        let reader = try XCTUnwrap(_ObjCHashTableFileReader(cache: cache, tableOffset: UInt64(tableOffset)))
         let value: UInt32? = reader.read(at: 0)
         XCTAssertEqual(value, 0x1234)
     }

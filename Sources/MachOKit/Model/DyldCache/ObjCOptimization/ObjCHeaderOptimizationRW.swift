@@ -11,7 +11,7 @@ import Foundation
 public protocol ObjCHeaderOptimizationRWProtocol: Sendable {
     associatedtype HeaderInfo: ObjCHeaderInfoRWProtocol
     /// offset from start address of main cache
-    var offset: Int { get }
+    var offset: UInt64 { get }
     /// number of header infos
     var count: Int { get }
     /// layout size of header info
@@ -35,7 +35,7 @@ public struct ObjCHeaderOptimizationRW64: LayoutWrapper, ObjCHeaderOptimizationR
     public typealias HeaderInfo = ObjCHeaderInfoRW64
 
     public var layout: Layout
-    public var offset: Int
+    public var offset: UInt64
 
     public var count: Int { numericCast(layout.count) }
     public var entrySize: Int { numericCast(layout.entsize) }
@@ -53,7 +53,7 @@ public struct ObjCHeaderOptimizationRW64: LayoutWrapper, ObjCHeaderOptimizationR
             layout.entsize >= HeaderInfo.layoutSize,
             "entsize is smaller than HeaderInfo"
         )
-        let offset = offset + layoutSize
+        let offset = offset + numericCast(layoutSize)
         return AnyRandomAccessCollection(
             MemorySequence(
                 basePointer: cache.ptr
@@ -80,7 +80,7 @@ extension ObjCHeaderOptimizationRW64 {
             layout.entsize >= HeaderInfo.layoutSize,
             "entsize is smaller than HeaderInfo"
         )
-        let offset: UInt64 = numericCast(offset + layoutSize)
+        let offset = offset + numericCast(layoutSize)
         guard let baseAddress = cache.mainCacheUnslidLoadAddress else { return nil }
         guard let resolvedOffset = cache.fileOffset(
             of: baseAddress + offset
@@ -102,7 +102,7 @@ public struct ObjCHeaderOptimizationRW32: LayoutWrapper, ObjCHeaderOptimizationR
     public typealias HeaderInfo = ObjCHeaderInfoRW32
 
     public var layout: Layout
-    public var offset: Int
+    public var offset: UInt64
 
     public var count: Int { numericCast(layout.count) }
     public var entrySize: Int { numericCast(layout.entsize) }
@@ -120,7 +120,7 @@ public struct ObjCHeaderOptimizationRW32: LayoutWrapper, ObjCHeaderOptimizationR
             layout.entsize >= HeaderInfo.layoutSize,
             "entsize is smaller than HeaderInfo"
         )
-        let offset = offset + layoutSize
+        let offset = offset + numericCast(layoutSize)
         return AnyRandomAccessCollection(
             MemorySequence(
                 basePointer: cache.ptr
@@ -147,7 +147,7 @@ extension ObjCHeaderOptimizationRW32 {
             layout.entsize >= HeaderInfo.layoutSize,
             "entsize is smaller than HeaderInfo"
         )
-        let offset: UInt64 = numericCast(offset + layoutSize)
+        let offset = offset + numericCast(layoutSize)
         guard let baseAddress = cache.mainCacheUnslidLoadAddress else { return nil }
         guard let resolvedOffset = cache.fileOffset(
             of: baseAddress + offset

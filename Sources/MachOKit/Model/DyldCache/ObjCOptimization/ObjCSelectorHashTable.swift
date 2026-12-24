@@ -17,7 +17,7 @@ public struct ObjCSelectorHashTable: LayoutWrapper, ObjCStringHashTableProtocol 
 
     public var layout: Layout
     /// offset from start address of main cache
-    public let offset: Int
+    public let offset: UInt64
 }
 
 public struct ObjCSelectorHashTableEntry: Sendable {
@@ -26,7 +26,7 @@ public struct ObjCSelectorHashTableEntry: Sendable {
     /// selector name
     public let name: String
     /// offset of selector name from start address of main cache
-    public let offset: Int
+    public let offset: UInt64
 }
 
 extension ObjCSelectorHashTable {
@@ -110,13 +110,14 @@ extension ObjCSelectorHashTable {
     ) -> ObjCSelectorHashTableEntry? {
         let geometry = _geometry
         guard let index = geometry.index(of: name, reader: reader),
-              let stringOffset = geometry.stringOffset(at: index, reader: reader) else {
+              let stringOffset = geometry.stringOffset(at: index, reader: reader),
+              let offset = offset.adding(signed: numericCast(stringOffset)) else {
             return nil
         }
         return .init(
             index: index,
             name: name,
-            offset: offset + stringOffset
+            offset: offset
         )
     }
 
@@ -126,13 +127,14 @@ extension ObjCSelectorHashTable {
         reader: some _ObjCHashTableReader
     ) -> ObjCSelectorHashTableEntry? {
         guard let stringOffset = geometry.stringOffset(at: index, reader: reader),
-              let name = reader.readString(at: stringOffset) else {
+              let name = reader.readString(at: stringOffset),
+              let offset = offset.adding(signed: numericCast(stringOffset)) else {
             return nil
         }
         return .init(
             index: index,
             name: name,
-            offset: offset + stringOffset
+            offset: offset
         )
     }
 

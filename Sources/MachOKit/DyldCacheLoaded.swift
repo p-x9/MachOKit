@@ -408,10 +408,13 @@ extension DyldCacheLoaded {
         guard let start = __objc_opt_ro.startPtr(
             vmaddrSlide: vmaddrSlide
         ) else { return nil }
+        guard let offset = UInt64(exactly: ptr.distance(to: start)) else {
+            return nil
+        }
 
         return .load(
             from: start,
-            offset: ptr.distance(to: start)
+            offset: offset
         )
     }
 

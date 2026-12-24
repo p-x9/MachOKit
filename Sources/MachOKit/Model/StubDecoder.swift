@@ -65,7 +65,7 @@ enum StubDecoder {
                   let nextInstruction = adding(UInt64(7), to: stubAddress) else {
                 return nil
             }
-            return adding(displacement, to: nextInstruction)
+            return nextInstruction.adding(signed: displacement)
         default:
             return nil
         }
@@ -195,13 +195,13 @@ extension StubDecoder {
         if data.count >= 6, data[0] == 0xFF, data[1] == 0x25,
            let displacement = signed32(in: data, at: 2),
            let nextInstruction = adding(UInt64(6), to: address),
-           let slot = adding(displacement, to: nextInstruction) {
+           let slot = nextInstruction.adding(signed: displacement) {
             return .viaSlot(slot)
         }
         if data.count >= 5, data[0] == 0xE9,
            let displacement = signed32(in: data, at: 1),
            let nextInstruction = adding(UInt64(5), to: address),
-           let target = adding(displacement, to: nextInstruction) {
+           let target = nextInstruction.adding(signed: displacement) {
             return .direct(target)
         }
         return .unknown
@@ -228,12 +228,12 @@ extension StubDecoder {
             ((instruction >> 29) & 0x3) | ((instruction >> 3) & 0x1F_FFFC)
         )
         let signedImmediate = signExtended(immediate, bitWidth: 21) << 12
-        return adding(signedImmediate, to: pc & ~UInt64(0xFFF))
+        return (pc & ~UInt64(0xFFF)).adding(signed: signedImmediate)
     }
 
     private static func arm64BranchTarget(of instruction: UInt32, pc: UInt64) -> UInt64? {
         let immediate = signExtended(Int64(instruction & 0x03FF_FFFF), bitWidth: 26) << 2
-        return adding(immediate, to: pc)
+        return pc.adding(signed: immediate)
     }
 
     private static func signExtended(_ value: Int64, bitWidth: Int64) -> Int64 {
@@ -256,15 +256,6 @@ extension StubDecoder {
 }
 
 extension StubDecoder {
-    private static func adding(_ delta: Int64, to address: UInt64) -> UInt64? {
-        if delta >= 0 {
-            let (result, overflow) = address.addingReportingOverflow(UInt64(delta))
-            return overflow ? nil : result
-        }
-        let (result, overflow) = address.subtractingReportingOverflow(UInt64(-delta))
-        return overflow ? nil : result
-    }
-
     private static func adding(_ delta: UInt64, to address: UInt64) -> UInt64? {
         let (result, overflow) = address.addingReportingOverflow(delta)
         return overflow ? nil : result

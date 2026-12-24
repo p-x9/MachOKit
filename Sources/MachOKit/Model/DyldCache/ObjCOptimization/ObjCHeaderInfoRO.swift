@@ -11,12 +11,12 @@ import Foundation
 public protocol ObjCHeaderInfoROProtocol: Sendable {
     associatedtype HeaderOptimizationRO: ObjCHeaderOptimizationROProtocol, LayoutWrapper
     /// offset from start address of main cache
-    var offset: Int { get }
+    var offset: UInt64 { get }
     /// index of this header info
     var index: Int { get }
 
     /// offset to mach-o header from start of self
-    var machOHeaderOffset: Int { get }
+    var machOHeaderOffset: Int64 { get }
 
     /// Description of an Objective-C image
     /// - Parameter cache: DyldCache to which `self` belongs
@@ -66,11 +66,11 @@ public struct ObjCHeaderInfoRO64: LayoutWrapper, ObjCHeaderInfoROProtocol {
     public typealias Layout = objc_header_info_ro_t_64
 
     public var layout: Layout
-    public let offset: Int
+    public let offset: UInt64
     public let index: Int
 
-    public var machOHeaderOffset: Int {
-        numericCast(layout.mhdr_offset)
+    public var machOHeaderOffset: Int64 {
+        layout.mhdr_offset
     }
 
     public func imageInfo(in cache: DyldCache) -> ObjCImageInfo? {
@@ -78,7 +78,7 @@ public struct ObjCHeaderInfoRO64: LayoutWrapper, ObjCHeaderInfoROProtocol {
     }
 
     public func imageInfo(in cache: DyldCacheLoaded) -> ObjCImageInfo? {
-        let offset = offset + layoutOffset(of: \.info_offset) + numericCast(layout.info_offset)
+        guard let offset = imageInfoOffset else { return nil }
         return cache.ptr
             .advanced(by: numericCast(offset))
             .autoBoundPointee()
@@ -114,11 +114,17 @@ public struct ObjCHeaderInfoRO64: LayoutWrapper, ObjCHeaderInfoROProtocol {
 }
 
 extension ObjCHeaderInfoRO64 {
+    /// offset of image info from start address of main cache
+    private var imageInfoOffset: UInt64? {
+        (offset + numericCast(layoutOffset(of: \.info_offset)))
+            .adding(signed: layout.info_offset)
+    }
+
     internal func _imageInfo<Cache: _DyldCacheFileRepresentable>(in cache: Cache) -> ObjCImageInfo? {
-        let offset = offset + layoutOffset(of: \.info_offset) + numericCast(layout.info_offset)
+        guard let offset = imageInfoOffset else { return nil }
         guard let baseAddress = cache.mainCacheUnslidLoadAddress else { return nil }
-        let address = baseAddress + numericCast(offset)
-        guard let fileOffset = cache.fileOffset(of: numericCast(address)) else {
+        let address = baseAddress + offset
+        guard let fileOffset = cache.fileOffset(of: address) else {
             return nil
         }
         return cache.fileHandle.read(offset: fileOffset)
@@ -143,7 +149,7 @@ extension ObjCHeaderInfoRO64 {
         in cache: DyldCacheLoaded
     ) -> MachOImage? {
         let ptr = cache.ptr
-            .advanced(by: offset)
+            .advanced(by: numericCast(offset))
             .advanced(by: numericCast(layout.mhdr_offset))
         return .init(
             ptr: ptr
@@ -175,10 +181,10 @@ public struct ObjCHeaderInfoRO32: LayoutWrapper, ObjCHeaderInfoROProtocol {
     public typealias Layout = objc_header_info_ro_t_32
 
     public var layout: Layout
-    public let offset: Int
+    public let offset: UInt64
     public let index: Int
 
-    public var machOHeaderOffset: Int {
+    public var machOHeaderOffset: Int64 {
         numericCast(layout.mhdr_offset)
     }
 
@@ -187,7 +193,7 @@ public struct ObjCHeaderInfoRO32: LayoutWrapper, ObjCHeaderInfoROProtocol {
     }
 
     public func imageInfo(in cache: DyldCacheLoaded) -> ObjCImageInfo? {
-        let offset = offset + layoutOffset(of: \.info_offset) + numericCast(layout.info_offset)
+        guard let offset = imageInfoOffset else { return nil }
         return cache.ptr
             .advanced(by: numericCast(offset))
             .autoBoundPointee()
@@ -223,11 +229,17 @@ public struct ObjCHeaderInfoRO32: LayoutWrapper, ObjCHeaderInfoROProtocol {
 }
 
 extension ObjCHeaderInfoRO32 {
+    /// offset of image info from start address of main cache
+    private var imageInfoOffset: UInt64? {
+        (offset + numericCast(layoutOffset(of: \.info_offset)))
+            .adding(signed: numericCast(layout.info_offset))
+    }
+
     internal func _imageInfo<Cache: _DyldCacheFileRepresentable>(in cache: Cache) -> ObjCImageInfo? {
-        let offset = offset + layoutOffset(of: \.info_offset) + numericCast(layout.info_offset)
+        guard let offset = imageInfoOffset else { return nil }
         guard let baseAddress = cache.mainCacheUnslidLoadAddress else { return nil }
-        let address = baseAddress + numericCast(offset)
-        guard let fileOffset = cache.fileOffset(of: numericCast(address)) else {
+        let address = baseAddress + offset
+        guard let fileOffset = cache.fileOffset(of: address) else {
             return nil
         }
         return cache.fileHandle.read(offset: fileOffset)
@@ -252,7 +264,7 @@ extension ObjCHeaderInfoRO32 {
         in cache: DyldCacheLoaded
     ) -> MachOImage? {
         let ptr = cache.ptr
-            .advanced(by: offset)
+            .advanced(by: numericCast(offset))
             .advanced(by: numericCast(layout.mhdr_offset))
         return .init(
             ptr: ptr
@@ -282,12 +294,12 @@ extension ObjCHeaderInfoROProtocol {
     internal func resolvedMachOHeaderOffset<Cache: _DyldCacheFileRepresentable>(
         in cache: Cache
     ) -> UInt64? {
-        let offset = offset + machOHeaderOffset
+        guard let offset = offset.adding(signed: machOHeaderOffset) else { return nil }
         // Check if the cache file contains offset
         // objc header info is exsisted only in main dyld cache
         guard let baseAddress = cache.mainCacheUnslidLoadAddress else { return nil }
-        let address = baseAddress + numericCast(offset)
-        guard let fileOffset = cache.fileOffset(of: numericCast(address)) else {
+        let address = baseAddress + offset
+        guard let fileOffset = cache.fileOffset(of: address) else {
             return nil
         }
         return fileOffset
@@ -310,9 +322,9 @@ extension ObjCHeaderInfoROProtocol {
             return nil
         }
 
-        let offset = offset + machOHeaderOffset
+        guard let offset = offset.adding(signed: machOHeaderOffset) else { return nil }
         guard let baseAddress = cache.mainCacheUnslidLoadAddress else { return nil }
-        let address = baseAddress + numericCast(offset)
+        let address = baseAddress + offset
         guard let imageInfo = imageInfos.first(
                 where: {
                     $0.address == address
@@ -326,9 +338,9 @@ extension ObjCHeaderInfoROProtocol {
     internal func imagePath(
         in cache: FullDyldCache
     ) -> String? {
-        let offset = offset + machOHeaderOffset
+        guard let offset = offset.adding(signed: machOHeaderOffset) else { return nil }
         guard let baseAddress = cache.mainCacheUnslidLoadAddress else { return nil }
-        let address = baseAddress + numericCast(offset)
+        let address = baseAddress + offset
         guard let imageInfos = cache.imageInfos,
               let imageInfo = imageInfos.first(
                 where: {
