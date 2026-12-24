@@ -79,6 +79,27 @@ extension RebaseOperation {
     ) -> RebaseOperation? {
         guard !done, nextOffset < rebaseSize else { return nil }
 
+        guard let operation = decode(
+            basePointer: basePointer,
+            rebaseSize: rebaseSize,
+            nextOffset: &nextOffset
+        ) else {
+            done = true
+            return nil
+        }
+        if case .done = operation {
+            done = true
+        }
+        return operation
+    }
+}
+
+extension RebaseOperation {
+    private static func decode(
+        basePointer: UnsafePointer<UInt8>,
+        rebaseSize: Int,
+        nextOffset: inout Int
+    ) -> RebaseOperation? {
         let val = basePointer.advanced(by: nextOffset).pointee
         nextOffset += MemoryLayout<UInt8>.size
 
@@ -90,7 +111,6 @@ extension RebaseOperation {
 
         switch opcode {
         case .done:
-            done = true
             return .done
 
         case .set_type_imm:
