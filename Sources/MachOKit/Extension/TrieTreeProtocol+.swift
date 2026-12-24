@@ -18,12 +18,9 @@ extension TrieTreeProtocol where Content == ExportTrieNodeContent {
         return result
             .map {
                 name, content in
-                let symbolOffset: Int? = if let symbolOffset = content.symbolOffset {
-                    .init(truncatingIfNeeded: symbolOffset)
-                } else { nil }
                 return .init(
                     name: name,
-                    offset: symbolOffset,
+                    offset: content.symbolOffset,
                     flags: content.flags ?? [],
                     ordinal: content.ordinal,
                     importedName: content.importedName,
@@ -38,13 +35,9 @@ extension TrieTreeProtocol where Content == ExportTrieNodeContent {
         guard let (_, content) = _search(by: key) else {
             return nil
         }
-        let symbolOffset: Int? = if let symbolOffset = content.symbolOffset {
-            .init(truncatingIfNeeded: symbolOffset)
-        } else { nil }
-
         return .init(
             name: key,
-            offset: symbolOffset,
+            offset: content.symbolOffset,
             flags: content.flags ?? [],
             ordinal: content.ordinal,
             importedName: content.importedName,
@@ -58,13 +51,9 @@ extension TrieTreeProtocol where Content == ExportTrieNodeContent {
         let found = _search(byKeyPrefix: prefix)
         return found.compactMap {
             let content = $0.content
-            let symbolOffset: Int? = if let symbolOffset = content.symbolOffset {
-                .init(truncatingIfNeeded: symbolOffset)
-            } else { nil }
-
             return .init(
                 name: $0.name,
-                offset: symbolOffset,
+                offset: content.symbolOffset,
                 flags: content.flags ?? [],
                 ordinal: content.ordinal,
                 importedName: content.importedName,

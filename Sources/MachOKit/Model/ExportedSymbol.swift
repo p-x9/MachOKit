@@ -10,9 +10,10 @@ import Foundation
 
 public struct ExportedSymbol: Sendable {
     public var name: String
-    /// Symbol offset from start of mach header (`MachO`)
-    /// Symbol offset from start of file (`MachOFile`)
-    public var offset: Int?
+    /// Symbol offset from start of mach header.
+    ///
+    /// For an absolute symbol, this is the symbol's value instead.
+    public var offset: UInt64?
 
     public var flags: ExportSymbolFlags
 
@@ -27,7 +28,7 @@ public struct ExportedSymbol: Sendable {
     /// Creates an exported symbol with its flags and optional export information.
     public init(
         name: String,
-        offset: Int? = nil,
+        offset: UInt64? = nil,
         flags: ExportSymbolFlags,
         ordinal: UInt? = nil,
         importedName: String? = nil,
