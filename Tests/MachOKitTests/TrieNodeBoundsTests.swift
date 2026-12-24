@@ -280,3 +280,38 @@ extension TrieNodeBoundsTests {
         XCTAssertEqual(symbols.first?.offset, 0x10)
     }
 }
+
+// MARK: - prefix search
+extension TrieNodeBoundsTests {
+    func testSearchByKeyPrefixReturnsEachTerminalOnce() {
+        // offset 0:  root, children: "_ab" -> 10, "x" -> 28
+        // offset 10: "_ab", regular export at 0x10, children: "c" -> 20, "d" -> 24
+        // offset 20: "_abc", regular export at 0x20
+        // offset 24: "_abd", regular export at 0x30
+        // offset 28: "x", children: "y" -> 33
+        // offset 33: "xy", regular export at 0x40
+        let bytes: [UInt8] = [
+            0x00, 0x02, 0x5F, 0x61, 0x62, 0x00, 0x0A, 0x78, 0x00, 0x1C,
+            0x02, 0x00, 0x10, 0x02, 0x63, 0x00, 0x14, 0x64, 0x00, 0x18,
+            0x02, 0x00, 0x20, 0x00,
+            0x02, 0x00, 0x30, 0x00,
+            0x00, 0x01, 0x79, 0x00, 0x21,
+            0x02, 0x00, 0x40, 0x00
+        ]
+        let tree = DataTrieTree<ExportTrieNodeContent>(data: Data(bytes))
+
+        // The first matching node is a terminal. "_a" ends inside its label.
+        for prefix in ["_a", "_ab"] {
+            let found = tree._search(byKeyPrefix: prefix)
+            XCTAssertEqual(found.map(\.name), ["_ab", "_abc", "_abd"], prefix)
+            XCTAssertEqual(found.map(\.offset), [10, 20, 24], prefix)
+            XCTAssertEqual(found.map(\.content.symbolOffset), [0x10, 0x20, 0x30], prefix)
+        }
+        XCTAssertEqual(tree._search(byKeyPrefix: "_abc").map(\.name), ["_abc"])
+
+        // The first matching node is not a terminal
+        XCTAssertEqual(tree._search(byKeyPrefix: "x").map(\.name), ["xy"])
+
+        XCTAssertTrue(tree._search(byKeyPrefix: "_abe").isEmpty)
+    }
+}
