@@ -49,6 +49,12 @@ public struct DyldCacheLoaded: DyldCacheRepresentable {
         )
     }
 
+    /// Runtime pointer for an unslid address in this cache.
+    internal func pointer(forUnslidAddress address: UInt64) -> UnsafeRawPointer? {
+        guard let slide else { return nil }
+        return UnsafeRawPointer(unslidAddress: address, vmaddrSlide: slide)
+    }
+
     /// Target CPU info.
     ///
     /// It is read from the header's architecture fields when present,
@@ -326,19 +332,16 @@ extension DyldCacheLoaded {
     /// - Returns: prebuiltLoaderSet
     public func prebuiltLoaderSet(for programOffset: ProgramOffset) -> PrebuiltLoaderSet? {
         guard header.programsPBLSetPoolAddr > 0,
-              header.hasProperty(\.programsPBLSetPoolSize),
-              let slide else {
+              header.hasProperty(\.programsPBLSetPoolSize) else {
             return nil
         }
-        guard let basePointer = UnsafeRawPointer(
-            unslidAddress: header.programsPBLSetPoolAddr &+ UInt64(programOffset.offset),
-            vmaddrSlide: slide
-        ) else {
+        let address = header.programsPBLSetPoolAddr &+ UInt64(programOffset.offset)
+        guard let basePointer = pointer(forUnslidAddress: address) else {
             return nil
         }
         let layout: prebuilt_loader_set = basePointer
             .autoBoundPointee()
-        return .init(layout: layout, address: .init(bitPattern: basePointer))
+        return .init(layout: layout, address: address)
     }
 }
 
@@ -346,19 +349,16 @@ extension DyldCacheLoaded {
     /// PrebuiltLoaderSet of all cached dylibs
     public var dylibsPrebuiltLoaderSet: PrebuiltLoaderSet? {
         guard header.dylibsPBLSetAddr > 0,
-              header.hasProperty(\.dylibsPBLSetAddr),
-              let slide else {
+              header.hasProperty(\.dylibsPBLSetAddr) else {
             return nil
         }
-        guard let basePointer = UnsafeRawPointer(
-            unslidAddress: header.dylibsPBLSetAddr,
-            vmaddrSlide: slide
-        ) else {
+        let address = header.dylibsPBLSetAddr
+        guard let basePointer = pointer(forUnslidAddress: address) else {
             return nil
         }
         let layout: prebuilt_loader_set = basePointer
             .autoBoundPointee()
-        return .init(layout: layout, address: .init(bitPattern: basePointer))
+        return .init(layout: layout, address: address)
     }
 }
 
@@ -450,19 +450,16 @@ extension DyldCacheLoaded {
 
     public var functionVariantInfo: DyldCacheFunctionVariantInfo? {
         guard header.functionVariantInfoAddr > 0,
-              header.hasProperty(\.functionVariantInfoSize),
-              let slide else {
+              header.hasProperty(\.functionVariantInfoSize) else {
             return nil
         }
-        guard let basePointer = UnsafeRawPointer(
-            unslidAddress: header.functionVariantInfoAddr,
-            vmaddrSlide: slide
-        ) else {
+        let address = header.functionVariantInfoAddr
+        guard let basePointer = pointer(forUnslidAddress: address) else {
             return nil
         }
         let layout: dyld_cache_function_variant_info = basePointer
             .autoBoundPointee()
-        return .init(layout: layout, address: .init(bitPattern: basePointer))
+        return .init(layout: layout, address: address)
     }
 
     public var prewarmingData: DyldCachePrewarming? {

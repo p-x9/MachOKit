@@ -251,8 +251,8 @@ extension _DyldCacheFileRepresentable {
               mainCacheHeader.hasProperty(\.programsPBLSetPoolSize) else {
             return nil
         }
-        let address: Int = numericCast(mainCacheHeader.programsPBLSetPoolAddr) + numericCast(programOffset.offset)
-        guard let offset = fileOffset(of: numericCast(address)) else {
+        let address = mainCacheHeader.programsPBLSetPoolAddr &+ UInt64(programOffset.offset)
+        guard let offset = fileOffset(of: address) else {
             return nil
         }
         let layout: prebuilt_loader_set = fileHandle.read(
@@ -268,8 +268,8 @@ extension _DyldCacheFileRepresentable {
               mainCacheHeader.hasProperty(\.dylibsPBLSetAddr) else {
             return nil
         }
-        let address: Int = numericCast(mainCacheHeader.dylibsPBLSetAddr)
-        guard let offset = fileOffset(of: numericCast(address)) else {
+        let address = mainCacheHeader.dylibsPBLSetAddr
+        guard let offset = fileOffset(of: address) else {
             return nil
         }
         let layout: prebuilt_loader_set = fileHandle.read(
@@ -361,8 +361,8 @@ extension _DyldCacheFileRepresentable {
               mainCacheHeader.hasProperty(\.functionVariantInfoSize) else {
             return nil
         }
-        let address: Int = numericCast(mainCacheHeader.functionVariantInfoAddr)
-        guard let offset = fileOffset(of: numericCast(address)) else {
+        let address = mainCacheHeader.functionVariantInfoAddr
+        guard let offset = fileOffset(of: address) else {
             return nil
         }
         let layout: dyld_cache_function_variant_info = fileHandle.read(

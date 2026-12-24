@@ -12,7 +12,11 @@ public struct PrebuiltLoaderSet: LayoutWrapper, Sendable {
     public typealias Layout = prebuilt_loader_set
 
     public var layout: Layout
-    public var address: Int
+
+    /// Address where this loader set is located.
+    ///
+    /// Slides after loading are not included.
+    public var address: UInt64
 }
 
 // TODO: ObjC Flags (from dyld-1284.13)
@@ -24,12 +28,11 @@ extension PrebuiltLoaderSet {
     }
 
     public func loaders(in cache: DyldCacheLoaded) -> [PrebuiltLoader]? {
-        // swiftlint:disable:previous unused_parameter
         if let version, version.isPre1165_3 {
             return nil
         }
 
-        guard let basePointer = UnsafeRawPointer(bitPattern: address) else {
+        guard let basePointer = cache.pointer(forUnslidAddress: address) else {
             return nil
         }
         let offsets: MemorySequence<UInt32> = .init(
@@ -44,7 +47,7 @@ extension PrebuiltLoaderSet {
                 .autoBoundPointee()
             return .init(
                 layout: layout,
-                address: address + numericCast(_offset)
+                address: address &+ numericCast(_offset)
             )
         }
     }
@@ -60,10 +63,9 @@ extension PrebuiltLoaderSet {
     }
 
     public func loaders_pre1165_3(in cache: DyldCacheLoaded) -> [PrebuiltLoader_Pre1165_3]? {
-        // swiftlint:disable:previous unused_parameter
         guard let version, version.isPre1165_3 else { return nil }
 
-        guard let basePointer = UnsafeRawPointer(bitPattern: address) else {
+        guard let basePointer = cache.pointer(forUnslidAddress: address) else {
             return nil
         }
         let offsets: MemorySequence<UInt32> = .init(
@@ -78,7 +80,7 @@ extension PrebuiltLoaderSet {
                 .autoBoundPointee()
             return .init(
                 layout: layout,
-                address: address + numericCast(_offset)
+                address: address &+ numericCast(_offset)
             )
         }
     }
@@ -100,9 +102,8 @@ extension PrebuiltLoaderSet {
 
 extension PrebuiltLoaderSet {
     public func dyldCacheUUID(in cache: DyldCacheLoaded) -> UUID? {
-        // swiftlint:disable:previous unused_parameter
         guard layout.dyldCacheUUIDOffset != 0 else { return nil }
-        guard let basePointer = UnsafeRawPointer(bitPattern: address) else {
+        guard let basePointer = cache.pointer(forUnslidAddress: address) else {
             return nil
         }
 
@@ -113,12 +114,11 @@ extension PrebuiltLoaderSet {
     }
 
     public func mustBeMissingPaths(in cache: DyldCacheLoaded) -> [String]? {
-        // swiftlint:disable:previous unused_parameter
         guard layout.mustBeMissingPathsOffset != 0,
               layout.mustBeMissingPathsCount != 0 else {
             return nil
         }
-        guard let basePointer = UnsafeRawPointer(bitPattern: address) else {
+        guard let basePointer = cache.pointer(forUnslidAddress: address) else {
             return nil
         }
         var offset: Int = numericCast(layout.mustBeMissingPathsOffset)
@@ -219,7 +219,7 @@ extension PrebuiltLoaderSet {
             return nil
         }
 
-        guard let offset = cache.fileOffset(of: numericCast(address)) else {
+        guard let offset = cache.fileOffset(of: address) else {
             return nil
         }
         let offsets: DataSequence<UInt32> = cache.fileHandle.readDataSequence(
@@ -228,7 +228,7 @@ extension PrebuiltLoaderSet {
         )
         return offsets.compactMap { _offset -> PrebuiltLoader? in
             guard let offset = cache.fileOffset(
-                of: numericCast(address) + numericCast(_offset)
+                of: address &+ numericCast(_offset)
             ) else {
                 return nil
             }
@@ -239,7 +239,7 @@ extension PrebuiltLoaderSet {
                 let loader = $0.load(as: PrebuiltLoader.Layout.self)
                 return .init(
                     layout: loader,
-                    address: address + numericCast(_offset)
+                    address: address &+ numericCast(_offset)
                 )
             }
         }
@@ -250,7 +250,7 @@ extension PrebuiltLoaderSet {
     ) -> [PrebuiltLoader_Pre1165_3]? {
         guard let version, version.isPre1165_3 else { return nil }
 
-        guard let offset = cache.fileOffset(of: numericCast(address)) else {
+        guard let offset = cache.fileOffset(of: address) else {
             return nil
         }
         let offsets: DataSequence<UInt32> = cache.fileHandle.readDataSequence(
@@ -259,7 +259,7 @@ extension PrebuiltLoaderSet {
         )
         return offsets.compactMap { _offset -> PrebuiltLoader_Pre1165_3? in
             guard let offset = cache.fileOffset(
-                of: numericCast(address) + numericCast(_offset)
+                of: address &+ numericCast(_offset)
             ) else {
                 return nil
             }
@@ -270,7 +270,7 @@ extension PrebuiltLoaderSet {
                 let loader = $0.load(as: PrebuiltLoader_Pre1165_3.Layout.self)
                 return .init(
                     layout: loader,
-                    address: address + numericCast(_offset)
+                    address: address &+ numericCast(_offset)
                 )
             }
         }
@@ -281,7 +281,7 @@ extension PrebuiltLoaderSet {
     ) -> UUID? {
         guard layout.dyldCacheUUIDOffset != 0,
               let offset = cache.fileOffset(
-                of: numericCast(address) + numericCast(layout.dyldCacheUUIDOffset)
+                of: address &+ numericCast(layout.dyldCacheUUIDOffset)
               ) else {
             return nil
         }
@@ -298,7 +298,7 @@ extension PrebuiltLoaderSet {
         }
         guard layout.mustBeMissingPathsOffset != 0,
               var offset = cache.fileOffset(
-                of: numericCast(address) + numericCast(layout.mustBeMissingPathsOffset)
+                of: address &+ numericCast(layout.mustBeMissingPathsOffset)
               ) else {
             return nil
         }
