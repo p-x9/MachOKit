@@ -128,6 +128,25 @@ extension BindOperation {
     ) -> BindOperation? {
         guard nextOffset < bindSize else { return nil }
 
+        guard let operation = decode(
+            basePointer: basePointer,
+            bindSize: bindSize,
+            nextOffset: &nextOffset
+        ) else {
+            // Keep both iterators exhausted after any decoding failure.
+            nextOffset = bindSize
+            return nil
+        }
+        return operation
+    }
+}
+
+extension BindOperation {
+    private static func decode(
+        basePointer: UnsafePointer<UInt8>,
+        bindSize: Int,
+        nextOffset: inout Int
+    ) -> BindOperation? {
         let val = basePointer.advanced(by: nextOffset).pointee
         nextOffset += MemoryLayout<UInt8>.size
 
@@ -158,7 +177,6 @@ extension BindOperation {
             }
 
             guard let special = BindSpecial(rawValue: libraryOrdinal) else {
-                nextOffset = bindSize
                 return nil
             }
             return .set_dylib_special_imm(special: special)
