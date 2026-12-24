@@ -158,7 +158,8 @@ extension BindOperation {
             }
 
             guard let special = BindSpecial(rawValue: libraryOrdinal) else {
-                fatalError("unknown bind special")
+                nextOffset = bindSize
+                return nil
             }
             return .set_dylib_special_imm(special: special)
 
