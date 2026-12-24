@@ -144,7 +144,7 @@ extension MachORepresentable where IndirectSymbols.Index == Int {
                 // subtracts its prebound address. dyld does not.
                 // https://github.com/apple-oss-distributions/ld64/blob/59a99ab60399c5e6c49e6945a9e1049c42b71135/src/other/dyldinfo.cpp#L2546-L2550
                 if header.flags.contains(.prebound) {
-                    addend -= numericCast(symbol.offset)
+                    addend &-= Int64(bitPattern: symbol.rawValue)
                 }
                 result.append(
                     .init(
