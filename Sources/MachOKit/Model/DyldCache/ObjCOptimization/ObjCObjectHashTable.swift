@@ -228,6 +228,29 @@ extension _ObjCStringHashTableGeometry {
         return numericCast(count)
     }
 
+    /// Indices of `duplicateOffsets` referenced by a duplicate bucket
+    ///
+    /// Upstream does not validate the range. It is checked here so that
+    /// a malformed table does not read outside `duplicateOffsets[duplicateCount]`.
+    /// - Parameters:
+    ///   - start: index of the first duplicate
+    ///   - count: number of duplicates
+    ///   - reader: reader for the table
+    /// - Returns: range of indices, or `nil` if it is outside the array
+    func duplicateRange(
+        start: Int,
+        count: Int,
+        reader: some _ObjCHashTableReader
+    ) -> Range<Int>? {
+        guard let duplicateCount = duplicateCount(reader: reader),
+              0 <= start, 0 <= count,
+              start <= duplicateCount,
+              count <= duplicateCount - start else {
+            return nil
+        }
+        return start ..< start + count
+    }
+
     /// ObjectHashTable::forEachObject
     /// - Parameters:
     ///   - index: index of bucket
@@ -252,11 +275,16 @@ extension _ObjCStringHashTableGeometry {
 
         // object appears in more than one header
         let duplicate: objc_object_hash_table_duplicate = autoBitCast(raw)
-        let start: Int = numericCast(duplicate.index)
-        let count: Int = numericCast(duplicate.count)
+        guard let range = duplicateRange(
+            start: numericCast(duplicate.index),
+            count: numericCast(duplicate.count),
+            reader: reader
+        ) else {
+            return nil
+        }
         var objects: [ObjCHashTableObject] = []
-        objects.reserveCapacity(count)
-        for i in start ..< start + count {
+        objects.reserveCapacity(range.count)
+        for i in range {
             guard let raw: ObjectData = reader.read(
                 at: duplicateOffsetsOffset + i * MemoryLayout<ObjectData>.size
             ) else {
