@@ -16,8 +16,8 @@ public protocol CFStringProtocol: Sendable {
     /// The byte offset of the `_ptr` field within the record layout.
     var _stringPointerOffset: Int { get }
 
-    /// Offset at which string data is stored
-    var stringAddress: Int { get }
+    /// Address at which string data is stored
+    var stringAddress: UInt64 { get }
     /// Number (in terms of UTF-16 code pairs) of Unicode characters in a string.
     var stringSize: Int { get }
 
@@ -70,8 +70,8 @@ extension CFString64 {
         layoutOffset(of: \._ptr)
     }
 
-    public var stringAddress: Int {
-        numericCast(layout._ptr & 0x7ffffffff)
+    public var stringAddress: UInt64 {
+        layout._ptr & 0x7ffffffff
     }
 
     public var stringSize: Int {
@@ -98,7 +98,7 @@ extension CFString32 {
         layoutOffset(of: \._ptr)
     }
 
-    public var stringAddress: Int {
+    public var stringAddress: UInt64 {
         numericCast(layout._ptr)
     }
 
@@ -127,7 +127,8 @@ extension CFStringProtocol {
     }
 
     public func string(in machO: MachOImage) -> String? {
-        guard let ptr = UnsafeRawPointer(bitPattern: UInt(stringAddress)) else {
+        guard let address = UInt(exactly: stringAddress),
+              let ptr = UnsafeRawPointer(bitPattern: address) else {
             return nil
         }
 
@@ -149,7 +150,7 @@ private extension CFStringProtocol {
             guard let cache = machO.cache else { return nil }
             return fileAndOffset(in: cache)
         }
-        guard let offset = machO.fileOffset(of: numericCast(stringAddress)) else {
+        guard let offset = machO.fileOffset(of: stringAddress) else {
             return nil
         }
         return (machO.fileHandle, machO.headerStartOffset + numericCast(offset))
@@ -166,7 +167,7 @@ private extension CFStringProtocol {
             ) else { return nil }
             target = rebased
         } else {
-            target = numericCast(stringAddress)
+            target = stringAddress
         }
         guard let located = try? cache.locateValue({ $0.fileOffset(of: target) }) else {
             return nil
@@ -178,6 +179,6 @@ private extension CFStringProtocol {
 extension CFStringProtocol {
     @available(*, deprecated, renamed: "stringAddress")
     public var stringOffset: Int {
-        stringAddress
+        Int(truncatingIfNeeded: stringAddress)
     }
 }
