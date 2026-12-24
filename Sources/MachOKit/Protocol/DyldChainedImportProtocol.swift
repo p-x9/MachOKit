@@ -12,7 +12,7 @@ public protocol DyldChainedImportProtocol: LayoutWrapper, Sendable {
     var libraryOrdinal: Int { get }
     var isWeakImport: Bool { get }
     var nameOffset: Int { get }
-    var addend: Int { get }
+    var addend: Int64 { get }
 }
 
 extension DyldChainedImportProtocol {

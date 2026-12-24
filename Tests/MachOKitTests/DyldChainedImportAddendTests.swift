@@ -29,20 +29,20 @@ final class DyldChainedImportAddendTests: XCTestCase {
 
     func testAddendImportKeepsNegativeAddend() {
         XCTAssertEqual(makeAddend(-8).addend, -8)
-        XCTAssertEqual(makeAddend(.min).addend, Int(Int32.min))
+        XCTAssertEqual(makeAddend(.min).addend, Int64(Int32.min))
         XCTAssertEqual(DyldChainedImport.addend(makeAddend(-8)).info.addend, -8)
     }
 
     func testAddend64ImportKeepsPositiveAddend() {
         let addend = makeAddend64(0x1_0000_0000)
 
-        XCTAssertEqual(Int64(addend.addend), 0x1_0000_0000)
+        XCTAssertEqual(addend.addend, 0x1_0000_0000)
         XCTAssertEqual(
-            Int64(DyldChainedImport.addend64(addend).info.addend),
+            DyldChainedImport.addend64(addend).info.addend,
             0x1_0000_0000
         )
         XCTAssertEqual(
-            Int64(makeAddend64(0x7FFF_FFFF_FFFF_FFFF).addend),
+            makeAddend64(0x7FFF_FFFF_FFFF_FFFF).addend,
             Int64.max
         )
     }
@@ -53,7 +53,7 @@ final class DyldChainedImportAddendTests: XCTestCase {
         XCTAssertEqual(addend.addend, -8)
         XCTAssertEqual(DyldChainedImport.addend64(addend).info.addend, -8)
         XCTAssertEqual(
-            Int64(makeAddend64(0x8000_0000_0000_0000).addend),
+            makeAddend64(0x8000_0000_0000_0000).addend,
             Int64.min
         )
     }
