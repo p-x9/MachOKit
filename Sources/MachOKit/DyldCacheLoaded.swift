@@ -475,7 +475,7 @@ extension DyldCacheLoaded {
                 .advanced(by: numericCast(mainCacheHeader.prewarmingDataOffset))
                 .assumingMemoryBound(to: dyld_prewarming_header.self)
                 .pointee,
-            offset: numericCast(mainCacheHeader.prewarmingDataOffset)
+            offset: mainCacheHeader.prewarmingDataOffset
         )
     }
 }

@@ -14,14 +14,14 @@ public struct DyldCachePrewarming: LayoutWrapper, Sendable {
 
     public var layout: Layout
     /// offset from start address of main cache
-    public let offset: Int
+    public let offset: UInt64
 }
 
 extension DyldCachePrewarming {
     public func entries(in cache: DyldCacheLoaded) -> MemorySequence<DyldCachePrewarmingEntry>? {
         .init(
             basePointer: cache.ptr
-                .advanced(by: offset)
+                .advanced(by: numericCast(offset))
                 .advanced(by: layoutOffset(of: \.entries))
                 .assumingMemoryBound(to: DyldCachePrewarmingEntry.self),
             numberOfElements: numericCast(layout.count)
@@ -41,10 +41,10 @@ extension DyldCachePrewarming {
     internal func _entries<Cache: _DyldCacheFileRepresentable>(
         in cache: Cache
     ) -> DataSequence<DyldCachePrewarmingEntry>? {
-        let offset = offset + layoutOffset(of: \.entries)
+        let offset = offset + numericCast(layoutOffset(of: \.entries))
         guard let baseAddress = cache.mainCacheUnslidLoadAddress else { return nil }
         guard let resolvedOffset = cache.fileOffset(
-            of: baseAddress + numericCast(offset)
+            of: baseAddress + offset
         ) else {
             return nil
         }
