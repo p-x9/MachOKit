@@ -16,22 +16,22 @@ public struct ExportTrieNodeContent: Sendable {
     public var ordinal: UInt?
     public var importedName: String?
 
-    public var stub: UInt?
-    public var resolver: UInt?
+    public var stub: UInt64?
+    public var resolver: UInt64?
 
     public var functionVariantTableIndex: UInt?
 
-    public var symbolOffset: UInt?
+    public var symbolOffset: UInt64?
 
     /// Creates export trie content. Omitted fields remain absent.
     public init(
         flags: ExportSymbolFlags? = nil,
         ordinal: UInt? = nil,
         importedName: String? = nil,
-        stub: UInt? = nil,
-        resolver: UInt? = nil,
+        stub: UInt64? = nil,
+        resolver: UInt64? = nil,
         functionVariantTableIndex: UInt? = nil,
-        symbolOffset: UInt? = nil
+        symbolOffset: UInt64? = nil
     ) {
         self.flags = flags
         self.ordinal = ordinal
@@ -84,8 +84,8 @@ extension ExportTrieNodeContent: TrieNodeContent {
                 return nil
             }
 
-            content.stub = UInt(truncatingIfNeeded: stub)
-            content.resolver = UInt(truncatingIfNeeded: resolver)
+            content.stub = stub
+            content.resolver = resolver
         } else if flags.contains(.function_variant) {
             guard let symbolOffset = basePointer.readULEB128(at: &nextOffset, maxOffset: maxOffset) else {
                 return nil
@@ -94,14 +94,14 @@ extension ExportTrieNodeContent: TrieNodeContent {
                 return nil
             }
 
-            content.symbolOffset = UInt(truncatingIfNeeded: symbolOffset)
+            content.symbolOffset = symbolOffset
             content.functionVariantTableIndex = UInt(truncatingIfNeeded: functionVariantTableIndex)
         } else {
             guard let value = basePointer.readULEB128(at: &nextOffset, maxOffset: maxOffset) else {
                 return nil
             }
 
-            content.symbolOffset = UInt(truncatingIfNeeded: value)
+            content.symbolOffset = value
         }
 
         return content

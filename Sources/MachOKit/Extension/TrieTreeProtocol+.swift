@@ -19,7 +19,7 @@ extension TrieTreeProtocol where Content == ExportTrieNodeContent {
             .map {
                 name, content in
                 let symbolOffset: Int? = if let symbolOffset = content.symbolOffset {
-                    .init(bitPattern: symbolOffset)
+                    .init(truncatingIfNeeded: symbolOffset)
                 } else { nil }
                 return .init(
                     name: name,
@@ -39,7 +39,7 @@ extension TrieTreeProtocol where Content == ExportTrieNodeContent {
             return nil
         }
         let symbolOffset: Int? = if let symbolOffset = content.symbolOffset {
-            .init(bitPattern: symbolOffset)
+            .init(truncatingIfNeeded: symbolOffset)
         } else { nil }
 
         return .init(
@@ -59,7 +59,7 @@ extension TrieTreeProtocol where Content == ExportTrieNodeContent {
         return found.compactMap {
             let content = $0.content
             let symbolOffset: Int? = if let symbolOffset = content.symbolOffset {
-                .init(bitPattern: symbolOffset)
+                .init(truncatingIfNeeded: symbolOffset)
             } else { nil }
 
             return .init(
