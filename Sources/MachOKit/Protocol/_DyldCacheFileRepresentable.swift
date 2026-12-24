@@ -163,7 +163,7 @@ extension _DyldCacheFileRepresentable {
             let _fixup = DyldChainedFixupPointerInfo.ARM64E(rawValue: rawValue)
             let fixup: DyldChainedFixupPointerInfo = .arm64e(_fixup)
             let pointer: DyldChainedFixupPointer = .init(
-                offset: fileOffset,
+                offset: offset,
                 fixupInfo: fixup
             )
             guard let _runtimeOffset = pointer.rebaseTargetRuntimeOffset(
@@ -191,7 +191,7 @@ extension _DyldCacheFileRepresentable {
             )
             let fixup: DyldChainedFixupPointerInfo = .arm64e_shared_cache(_fixup)
             let pointer: DyldChainedFixupPointer = .init(
-                offset: fileOffset,
+                offset: offset,
                 fixupInfo: fixup
             )
             guard let _runtimeOffset = pointer.rebaseTargetRuntimeOffset(

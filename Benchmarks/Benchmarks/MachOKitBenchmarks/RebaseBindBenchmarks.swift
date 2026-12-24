@@ -233,7 +233,7 @@ func registerRebaseBindBenchmarks() {
         let machO = BenchmarkFixtures.machOFile()
         let chainedFixups = machO.dyldChainedFixups
         let offsets = BenchmarkFixtures.chainedFixupPointers(from: machO, limit: 1_000)
-            .map { UInt64($0.offset) }
+            .map(\.offset)
 
         benchmark.startMeasurement()
 
@@ -285,5 +285,5 @@ private func chainedFixupFileOffsets(
     guard let baseAddress = machO.preferredLoadAddress else { return [] }
     return BenchmarkFixtures.chainedFixupPointers(from: machO, limit: 1_000)
         .filter(predicate)
-        .compactMap { machO.fileOffset(of: baseAddress + UInt64($0.offset)) }
+        .compactMap { machO.fileOffset(of: baseAddress + $0.offset) }
 }

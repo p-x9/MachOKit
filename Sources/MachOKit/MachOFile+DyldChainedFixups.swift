@@ -79,8 +79,7 @@ extension MachOFile.DyldChainedFixups {
         in machO: MachOFile
     ) -> FileSlice? {
         let pageBytes = UInt64(segment.page_count) * UInt64(segment.page_size)
-        guard Int(exactly: segment.segment_offset) != nil,
-              Int(exactly: pageBytes) != nil, pageBytes > 0 else { return nil }
+        guard Int(exactly: pageBytes) != nil, pageBytes > 0 else { return nil }
 
         if machO.isLoadedFromDyldCache {
             guard let vmRange = command.fileBackedVirtualMemoryRange, !vmRange.isEmpty else { return nil }
@@ -116,7 +115,7 @@ extension MachOFile.DyldChainedFixups {
         let width = pointerFormat.is64Bit ? 8 : 4
         _ = DyldChainedFixupPointer.walkChain(
             startOffset: offset,
-            pointerOffsetBias: numericCast(startsInSegment.segment_offset),
+            pointerOffsetBias: startsInSegment.segment_offset,
             pointerFormat: pointerFormat,
             pointers: &pointers
         ) { offset in
@@ -340,8 +339,8 @@ extension MachOFile.DyldChainedFixups {
                 ) else {
                     return nil
                 }
-                let (pointerOffset, overflow) = Int(startsInSegment.segment_offset)
-                    .addingReportingOverflow(chainOffset)
+                let (pointerOffset, overflow) = startsInSegment.segment_offset
+                    .addingReportingOverflow(UInt64(chainOffset))
                 guard !overflow else { return nil }
                 return DyldChainedFixupPointer(
                     offset: pointerOffset,

@@ -11,11 +11,11 @@ import Foundation
 public struct DyldChainedFixupPointer: Sendable {
     /// The fixup's location. For Mach-O chained fixups, this is a VM offset
     /// relative to the image's preferred load address.
-    public let offset: Int
+    public let offset: UInt64
     public let fixupInfo: DyldChainedFixupPointerInfo
 
     /// Creates a fixup with its offset and decoded pointer information.
-    public init(offset: Int, fixupInfo: DyldChainedFixupPointerInfo) {
+    public init(offset: UInt64, fixupInfo: DyldChainedFixupPointerInfo) {
         self.offset = offset
         self.fixupInfo = fixupInfo
     }
@@ -25,7 +25,7 @@ extension DyldChainedFixupPointer {
     @inline(__always)
     static func walkChain(
         startOffset: Int,
-        pointerOffsetBias: Int,
+        pointerOffsetBias: UInt64,
         pointerFormat: DyldChainedFixupPointerFormat,
         pointers: inout [Self],
         fixupInfoAtOffset: (Int) -> DyldChainedFixupPointerInfo?
@@ -38,7 +38,7 @@ extension DyldChainedFixupPointer {
             }
 
             let (pointerOffset, pointerOffsetOverflow) = pointerOffsetBias
-                .addingReportingOverflow(offset)
+                .addingReportingOverflow(UInt64(offset))
             guard !pointerOffsetOverflow else {
                 return false
             }
