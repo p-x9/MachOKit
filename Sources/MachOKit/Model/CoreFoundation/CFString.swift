@@ -16,8 +16,12 @@ public protocol CFStringProtocol: Sendable {
     /// The byte offset of the `_ptr` field within the record layout.
     var _stringPointerOffset: Int { get }
 
-    /// Address at which string data is stored
-    var stringAddress: UInt64 { get }
+    /// The raw value of the `_ptr` field.
+    ///
+    /// In a file, this can be an encoded fixup rather than an address.
+    /// In a loaded image, dyld has already replaced it with the address of the string data.
+    var _stringPointer: UInt64 { get }
+
     /// Number (in terms of UTF-16 code pairs) of Unicode characters in a string.
     var stringSize: Int { get }
 
@@ -70,8 +74,8 @@ extension CFString64 {
         layoutOffset(of: \._ptr)
     }
 
-    public var stringAddress: UInt64 {
-        layout._ptr & 0x7ffffffff
+    public var _stringPointer: UInt64 {
+        layout._ptr
     }
 
     public var stringSize: Int {
@@ -98,7 +102,7 @@ extension CFString32 {
         layoutOffset(of: \._ptr)
     }
 
-    public var stringAddress: UInt64 {
+    public var _stringPointer: UInt64 {
         numericCast(layout._ptr)
     }
 
@@ -127,7 +131,7 @@ extension CFStringProtocol {
     }
 
     public func string(in machO: MachOImage) -> String? {
-        guard let address = UInt(exactly: stringAddress),
+        guard let address = UInt(exactly: _stringPointer),
               let ptr = UnsafeRawPointer(bitPattern: address) else {
             return nil
         }
@@ -150,7 +154,19 @@ private extension CFStringProtocol {
             guard let cache = machO.cache else { return nil }
             return fileAndOffset(in: cache)
         }
-        guard let offset = machO.fileOffset(of: stringAddress) else {
+        // https://github.com/apple-oss-distributions/dyld/blob/fd8d0c4d52320ebf64db34f3cb280310d905c5ae/other-tools/dyld_info.cpp#L1316-L1323
+        let target: UInt64
+        if let pointerOffset = machO.fileOffset(of: address &+ UInt64(_stringPointerOffset)),
+           let runtimeOffset = machO.resolveOptionalRebase(at: pointerOffset),
+           let baseAddress = machO.preferredLoadAddress {
+            target = baseAddress &+ runtimeOffset
+        } else {
+            // Without chained fixups, the stored value is already the unslid address.
+            // https://github.com/apple-oss-distributions/dyld/blob/fd8d0c4d52320ebf64db34f3cb280310d905c5ae/common/MetadataVisitor.cpp#L563-L573
+            guard _stringPointer != 0 else { return nil }
+            target = _stringPointer
+        }
+        guard let offset = machO.fileOffset(of: target) else {
             return nil
         }
         return (machO.fileHandle, machO.headerStartOffset + numericCast(offset))
@@ -167,7 +183,7 @@ private extension CFStringProtocol {
             ) else { return nil }
             target = rebased
         } else {
-            target = stringAddress
+            target = _stringPointer
         }
         guard let located = try? cache.locateValue({ $0.fileOffset(of: target) }) else {
             return nil
@@ -177,8 +193,13 @@ private extension CFStringProtocol {
 }
 
 extension CFStringProtocol {
-    @available(*, deprecated, renamed: "stringAddress")
+    @available(*, unavailable, message: "The stored pointer can be an encoded fixup. Use string(in:) to read the string.")
+    public var stringAddress: UInt64 {
+        fatalError("This API has been removed. Use `string(in:)` instead.")
+    }
+
+    @available(*, unavailable, message: "The stored pointer can be an encoded fixup. Use string(in:) to read the string.")
     public var stringOffset: Int {
-        Int(truncatingIfNeeded: stringAddress)
+        fatalError("This API has been removed. Use `string(in:)` instead.")
     }
 }
