@@ -53,12 +53,12 @@ extension SectionLocations {
 
 extension SectionLocations {
     public struct Section: Sendable {
-        public let offset: Int
+        public let offset: UInt64
         public let size: Int
         public let kind: SectionKind
 
         /// Creates a section description with its recorded offset, size, and kind.
-        public init(offset: Int, size: Int, kind: SectionKind) {
+        public init(offset: UInt64, size: Int, kind: SectionKind) {
             self.offset = offset
             self.size = size
             self.kind = kind
@@ -81,7 +81,7 @@ extension SectionLocations {
                 .advanced(by: kind.rawValue).pointee
         }
         return .init(
-            offset: numericCast(offset),
+            offset: offset,
             size: numericCast(size),
             kind: kind
         )
