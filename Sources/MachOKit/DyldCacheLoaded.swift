@@ -408,10 +408,13 @@ extension DyldCacheLoaded {
         guard let start = __objc_opt_ro.startPtr(
             vmaddrSlide: vmaddrSlide
         ) else { return nil }
+        guard let offset = UInt64(exactly: ptr.distance(to: start)) else {
+            return nil
+        }
 
         return .load(
             from: start,
-            offset: ptr.distance(to: start)
+            offset: offset
         )
     }
 
@@ -472,7 +475,7 @@ extension DyldCacheLoaded {
                 .advanced(by: numericCast(mainCacheHeader.prewarmingDataOffset))
                 .assumingMemoryBound(to: dyld_prewarming_header.self)
                 .pointee,
-            offset: numericCast(mainCacheHeader.prewarmingDataOffset)
+            offset: mainCacheHeader.prewarmingDataOffset
         )
     }
 }

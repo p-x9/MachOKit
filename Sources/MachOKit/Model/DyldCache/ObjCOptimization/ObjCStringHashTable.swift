@@ -23,7 +23,7 @@ internal import FileIOBinary
 /// https://github.com/apple-oss-distributions/dyld/blob/fd8d0c4d52320ebf64db34f3cb280310d905c5ae/common/OptimizerObjC.h#L45
 public protocol ObjCStringHashTableProtocol: Sendable {
     /// offset from start address of main cache
-    var offset: Int { get }
+    var offset: UInt64 { get }
     /// number of buckets
     var capacity: Int { get }
     /// number of occupied buckets
@@ -63,7 +63,7 @@ extension ObjCStringHashTableProtocol {
     internal func _reader(
         in cache: DyldCacheLoaded
     ) -> _ObjCHashTableMemoryReader {
-        .init(basePointer: cache.ptr.advanced(by: offset))
+        .init(basePointer: cache.ptr.advanced(by: numericCast(offset)))
     }
 }
 
@@ -193,15 +193,15 @@ internal protocol _ObjCHashTableReader {
 internal struct _ObjCHashTableFileReader<Cache: _DyldCacheFileRepresentable>: _ObjCHashTableReader {
     let cache: Cache
     /// offset of the table from start address of main cache
-    let tableOffset: Int
+    let tableOffset: UInt64
     /// file offset of the table
     let tableFileOffset: UInt64
     /// file offset of the end of mapping containing the table
     let mappingEndFileOffset: UInt64
 
-    init?(cache: Cache, tableOffset: Int) {
+    init?(cache: Cache, tableOffset: UInt64) {
         guard let baseAddress = cache.mainCacheUnslidLoadAddress else { return nil }
-        let address = baseAddress + numericCast(tableOffset)
+        let address = baseAddress + tableOffset
         guard let mapping = cache.mappingInfo(for: address) else {
             return nil
         }
@@ -224,10 +224,11 @@ internal struct _ObjCHashTableFileReader<Cache: _DyldCacheFileRepresentable>: _O
 
     func readString(at offset: Int) -> String? {
         // Strings may be placed in other mapping or subcache.
-        let cacheOffset = tableOffset + offset
-        guard cacheOffset >= 0 else { return nil }
+        guard let cacheOffset = tableOffset.adding(signed: numericCast(offset)) else {
+            return nil
+        }
         guard let baseAddress = cache.mainCacheUnslidLoadAddress else { return nil }
-        let address = baseAddress + numericCast(cacheOffset)
+        let address = baseAddress + cacheOffset
         guard let fileOffset = cache.fileOffset(of: address) else {
             return nil
         }
@@ -259,11 +260,11 @@ extension _DyldCacheFileRepresentable {
     /// - Parameter offset: offset from start address of main cache
     /// - Returns: layout of hash table header
     internal func _objcStringHashTableLayout(
-        at offset: Int
+        at offset: UInt64
     ) -> objc_string_hash_table? {
         guard offset > 0 else { return nil }
         guard let baseAddress = mainCacheUnslidLoadAddress else { return nil }
-        let address = baseAddress + numericCast(offset)
+        let address = baseAddress + offset
         guard let fileOffset = fileOffset(of: address) else {
             return nil
         }
@@ -277,12 +278,12 @@ extension DyldCacheLoaded {
     /// - Parameter offset: offset from start address of main cache
     /// - Returns: layout of hash table header
     internal func _objcStringHashTableLayout(
-        at offset: Int
+        at offset: UInt64
     ) -> objc_string_hash_table? {
         guard offset > 0 else { return nil }
         // Specify the type explicitly so that `Out` is not inferred as Optional.
         let layout: objc_string_hash_table = ptr
-            .advanced(by: offset)
+            .advanced(by: numericCast(offset))
             .autoBoundPointee()
         return layout
     }

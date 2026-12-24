@@ -101,7 +101,7 @@ extension ObjCOptimization {
         guard layout.headerInfoRWCacheOffset > 0 else {
             return nil
         }
-        let offset: UInt64 = numericCast(layout.headerInfoRWCacheOffset)
+        let offset = layout.headerInfoRWCacheOffset
         guard let baseAddress = cache.mainCacheUnslidLoadAddress else { return nil }
         guard let resolvedOffset = cache.fileOffset(
             of: baseAddress + offset
@@ -111,7 +111,7 @@ extension ObjCOptimization {
         let layout: ObjCHeaderOptimizationRW64.Layout = cache.fileHandle.read(offset: resolvedOffset)
         return .init(
             layout: layout,
-            offset: numericCast(offset)
+            offset: offset
         )
     }
 
@@ -121,7 +121,7 @@ extension ObjCOptimization {
         guard layout.headerInfoRWCacheOffset > 0 else {
             return nil
         }
-        let offset: UInt64 = numericCast(layout.headerInfoRWCacheOffset)
+        let offset = layout.headerInfoRWCacheOffset
         guard let baseAddress = cache.mainCacheUnslidLoadAddress else { return nil }
         guard let resolvedOffset = cache.fileOffset(
             of: baseAddress + offset
@@ -131,7 +131,7 @@ extension ObjCOptimization {
         let layout: ObjCHeaderOptimizationRW32.Layout = cache.fileHandle.read(offset: resolvedOffset)
         return .init(
             layout: layout,
-            offset: numericCast(offset)
+            offset: offset
         )
     }
 }
@@ -146,9 +146,9 @@ extension ObjCOptimization {
         guard layout.headerInfoRWCacheOffset > 0 else {
             return nil
         }
-        let offset: Int = numericCast(layout.headerInfoRWCacheOffset)
+        let offset = layout.headerInfoRWCacheOffset
         let layout: ObjCHeaderOptimizationRW64.Layout = cache.ptr
-            .advanced(by: offset)
+            .advanced(by: numericCast(offset))
             .autoBoundPointee()
         return .init(
             layout: layout,
@@ -165,9 +165,9 @@ extension ObjCOptimization {
         guard layout.headerInfoRWCacheOffset > 0 else {
             return nil
         }
-        let offset: Int = numericCast(layout.headerInfoRWCacheOffset)
+        let offset = layout.headerInfoRWCacheOffset
         let layout: ObjCHeaderOptimizationRW32.Layout = cache.ptr
-            .advanced(by: offset)
+            .advanced(by: numericCast(offset))
             .autoBoundPointee()
         return .init(
             layout: layout,
@@ -223,7 +223,7 @@ extension ObjCOptimization {
         guard layout.headerInfoROCacheOffset > 0 else {
             return nil
         }
-        let offset: UInt64 = numericCast(layout.headerInfoROCacheOffset)
+        let offset = layout.headerInfoROCacheOffset
         guard let baseAddress = cache.mainCacheUnslidLoadAddress else { return nil }
         guard let resolvedOffset = cache.fileOffset(
             of: baseAddress + offset
@@ -233,14 +233,14 @@ extension ObjCOptimization {
         let layout: ObjCHeaderOptimizationRO64.Layout = cache.fileHandle.read(offset: resolvedOffset)
         return .init(
             layout: layout,
-            offset: numericCast(offset)
+            offset: offset
         )
     }
 
     internal func _headerOptimizationRO32<Cache: _DyldCacheFileRepresentable>(
         in cache: Cache
     ) -> ObjCHeaderOptimizationRO32? {
-        let offset: UInt64 = numericCast(layout.headerInfoROCacheOffset)
+        let offset = layout.headerInfoROCacheOffset
         guard let baseAddress = cache.mainCacheUnslidLoadAddress else { return nil }
         guard let resolvedOffset = cache.fileOffset(
             of: baseAddress + offset
@@ -250,7 +250,7 @@ extension ObjCOptimization {
         let layout: ObjCHeaderOptimizationRO32.Layout = cache.fileHandle.read(offset: resolvedOffset)
         return .init(
             layout: layout,
-            offset: numericCast(offset)
+            offset: offset
         )
     }
 }
@@ -265,13 +265,13 @@ extension ObjCOptimization {
         guard layout.headerInfoROCacheOffset > 0 else {
             return nil
         }
-        let offset: Int = numericCast(layout.headerInfoROCacheOffset)
+        let offset = layout.headerInfoROCacheOffset
         let layout: ObjCHeaderOptimizationRO64.Layout = cache.ptr
-            .advanced(by: offset)
+            .advanced(by: numericCast(offset))
             .autoBoundPointee()
         return .init(
             layout: layout,
-            offset: numericCast(offset)
+            offset: offset
         )
     }
 
@@ -284,13 +284,13 @@ extension ObjCOptimization {
         guard layout.headerInfoROCacheOffset > 0 else {
             return nil
         }
-        let offset: Int = numericCast(layout.headerInfoROCacheOffset)
+        let offset = layout.headerInfoROCacheOffset
         let layout: ObjCHeaderOptimizationRO32.Layout = cache.ptr
-            .advanced(by: offset)
+            .advanced(by: numericCast(offset))
             .autoBoundPointee()
         return .init(
             layout: layout,
-            offset: numericCast(offset)
+            offset: offset
         )
     }
 }
@@ -325,7 +325,7 @@ extension ObjCOptimization {
     public func selectorHashTable(
         in cache: DyldCacheLoaded
     ) -> ObjCSelectorHashTable? {
-        let offset: Int = numericCast(layout.selectorHashTableCacheOffset)
+        let offset = layout.selectorHashTableCacheOffset
         guard let layout = cache._objcStringHashTableLayout(at: offset) else {
             return nil
         }
@@ -361,7 +361,7 @@ extension ObjCOptimization {
     public func classHashTable(
         in cache: DyldCacheLoaded
     ) -> ObjCClassHashTable? {
-        let offset: Int = numericCast(layout.classHashTableCacheOffset)
+        let offset = layout.classHashTableCacheOffset
         guard let layout = cache._objcStringHashTableLayout(at: offset) else {
             return nil
         }
@@ -397,7 +397,7 @@ extension ObjCOptimization {
     public func protocolHashTable(
         in cache: DyldCacheLoaded
     ) -> ObjCProtocolHashTable? {
-        let offset: Int = numericCast(layout.protocolHashTableCacheOffset)
+        let offset = layout.protocolHashTableCacheOffset
         guard let layout = cache._objcStringHashTableLayout(at: offset) else {
             return nil
         }
@@ -409,7 +409,7 @@ extension ObjCOptimization {
     internal func _selectorHashTable<Cache: _DyldCacheFileRepresentable>(
         in cache: Cache
     ) -> ObjCSelectorHashTable? {
-        let offset: Int = numericCast(layout.selectorHashTableCacheOffset)
+        let offset = layout.selectorHashTableCacheOffset
         guard let layout = cache._objcStringHashTableLayout(at: offset) else {
             return nil
         }
@@ -419,7 +419,7 @@ extension ObjCOptimization {
     internal func _classHashTable<Cache: _DyldCacheFileRepresentable>(
         in cache: Cache
     ) -> ObjCClassHashTable? {
-        let offset: Int = numericCast(layout.classHashTableCacheOffset)
+        let offset = layout.classHashTableCacheOffset
         guard let layout = cache._objcStringHashTableLayout(at: offset) else {
             return nil
         }
@@ -429,7 +429,7 @@ extension ObjCOptimization {
     internal func _protocolHashTable<Cache: _DyldCacheFileRepresentable>(
         in cache: Cache
     ) -> ObjCProtocolHashTable? {
-        let offset: Int = numericCast(layout.protocolHashTableCacheOffset)
+        let offset = layout.protocolHashTableCacheOffset
         guard let layout = cache._objcStringHashTableLayout(at: offset) else {
             return nil
         }

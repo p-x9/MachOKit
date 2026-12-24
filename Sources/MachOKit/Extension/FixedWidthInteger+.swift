@@ -21,3 +21,16 @@ extension FixedWidthInteger {
         return result
     }
 }
+
+extension UInt64 {
+    /// Adds a signed displacement.
+    /// - Returns: The sum, or nil if it is negative or does not fit in `UInt64`.
+    func adding(signed displacement: Int64) -> UInt64? {
+        let (result, overflow) = if displacement < 0 {
+            subtractingReportingOverflow(displacement.magnitude)
+        } else {
+            addingReportingOverflow(displacement.magnitude)
+        }
+        return overflow ? nil : result
+    }
+}

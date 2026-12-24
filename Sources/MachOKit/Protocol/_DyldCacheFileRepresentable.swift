@@ -387,7 +387,7 @@ extension _DyldCacheFileRepresentable {
         )
         return .init(
             layout: layout,
-            offset: numericCast(mainCacheHeader.prewarmingDataOffset)
+            offset: mainCacheHeader.prewarmingDataOffset
         )
     }
 }
