@@ -195,6 +195,41 @@ extension BoundedLEB128Tests {
         // delta overflowing the previous offset must not trap
         XCTAssertNotNil(functionStart([UInt8](repeating: 0xFF, count: 9) + [0x01]))
     }
+
+    func testFunctionStartsEndAtZeroDelta() {
+        // The linker pads the list with zero bytes to pointer alignment
+        let vectors: [([UInt8], [UInt64])] = [
+            ([0x10, 0x80, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00], [0x1010, 0x1090]),
+            // nothing after the first zero is read
+            ([0x10, 0x00, 0x20], [0x1010]),
+            ([0x00, 0x10], []),
+            // a list without padding ends at its size
+            ([0x10, 0x20], [0x1010, 0x1030])
+        ]
+        for (bytes, offsets) in vectors {
+            let file = MachOFile.FunctionStarts(
+                data: Data(bytes),
+                functionStartsOffset: 0,
+                functionStartsSize: bytes.count,
+                functionStartBase: 0x1000
+            )
+            XCTAssertEqual(file.map(\.offset), offsets, "\(bytes)")
+
+            bytes.withUnsafeBufferPointer {
+                let image = MachOImage.FunctionStarts(
+                    basePointer: $0.baseAddress!,
+                    functionStartsSize: bytes.count,
+                    functionStartBase: 0x1000
+                )
+                XCTAssertEqual(image.map(\.offset), offsets, "\(bytes)")
+
+                // stays finished after the first nil
+                var iterator = image.makeIterator()
+                while iterator.next() != nil {}
+                XCTAssertNil(iterator.next(), "\(bytes)")
+            }
+        }
+    }
 }
 
 // MARK: - cursor variants
