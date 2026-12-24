@@ -14,8 +14,8 @@ final class DyldChainedMultiStartTests: XCTestCase {
             let pointers = fixups.pointers(of: segment, in: machO)
             XCTAssertEqual(pointers.map(\.offset), [0x1010, 0x1020, 0x1040, 0x2020])
             XCTAssertEqual(pointers.compactMap { $0.fixupInfo.rebase?.target }, [0x1100, 0x1200, 0x1300, 0x1400])
-            for offset in [0x1010, 0x1020, 0x1040, 0x2020] {
-                XCTAssertEqual(fixups.pointer(for: UInt64(offset), in: machO)?.offset, offset)
+            for offset: UInt64 in [0x1010, 0x1020, 0x1040, 0x2020] {
+                XCTAssertEqual(fixups.pointer(for: offset, in: machO)?.offset, offset)
             }
             XCTAssertNil(fixups.pointer(for: 0x1030, in: machO))
         }
@@ -70,7 +70,7 @@ final class DyldChainedMultiStartTests: XCTestCase {
 
     func testUnrepresentableSegmentOffsetIsRejected() throws {
         var data = fixture()
-        store(UInt64.max - 0x10, in: &data, at: payloadOffset + segmentStartsOffset + 8)
+        store(UInt64.max - 8, in: &data, at: payloadOffset + segmentStartsOffset + 8)
         try checkFixture(data) { fixups, segment, machO in
             XCTAssertTrue(fixups.pointers(of: segment, in: machO).isEmpty)
             XCTAssertNil(fixups.pointer(for: UInt64.max, in: machO))

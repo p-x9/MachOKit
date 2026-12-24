@@ -771,7 +771,7 @@ extension MachOFilePrintTests {
                 let offset = String(pointer.offset, radix: 16)
 
                 let section = segment.section(
-                    at: UInt64(pointer.offset - segment.fileOffset),
+                    at: pointer.offset - UInt64(segment.fileOffset),
                     in: machO
                 )
                 let sectionName = section?.sectionName ?? "unknown"
