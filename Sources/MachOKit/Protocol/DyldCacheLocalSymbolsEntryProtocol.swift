@@ -10,7 +10,7 @@ import Foundation
 
 public protocol DyldCacheLocalSymbolsEntryProtocol: Sendable {
     /// Offset in cache buffer of start of dylib
-    var dylibOffset: Int { get }
+    var dylibOffset: UInt64 { get }
 
     /// Start index of locals for this dylib
     var nlistStartIndex: Int { get }

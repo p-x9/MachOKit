@@ -21,7 +21,7 @@ public struct DyldCacheLocalSymbolsEntry: LayoutWrapper {
 
 extension DyldCacheLocalSymbolsEntry: DyldCacheLocalSymbolsEntryProtocol {
     /// Offset in cache file of start of dylib
-    public var dylibOffset: Int {
+    public var dylibOffset: UInt64 {
         numericCast(layout.dylibOffset)
     }
 
@@ -47,8 +47,8 @@ public struct DyldCacheLocalSymbolsEntry64: LayoutWrapper {
 
 extension DyldCacheLocalSymbolsEntry64: DyldCacheLocalSymbolsEntryProtocol {
     /// Offset in cache buffer of start of dylib
-    public var dylibOffset: Int {
-        numericCast(layout.dylibOffset)
+    public var dylibOffset: UInt64 {
+        layout.dylibOffset
     }
 
     public var nlistStartIndex: Int {
