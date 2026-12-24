@@ -128,7 +128,7 @@ extension DyldChainedFixupPointer {
         case .arm64e_kernel: fallthrough
         case .arm64e_firmware:
             if rebase.isAuth {
-                return numericCast(rebase.target)
+                return rebase.target
             } else {
                 let unpacked = rebase.unpackedTarget
                 if [.arm64e, .arm64e_firmware].contains(format) {
@@ -151,15 +151,15 @@ extension DyldChainedFixupPointer {
             return unpacked
         case ._64_kernel_cache: fallthrough
         case .x86_64_kernel_cache:
-            return numericCast(rebase.target)
+            return rebase.target
         case ._32: fallthrough
         case ._32_firmware:
             return Self.runtimeOffset(
-                of: numericCast(rebase.target),
+                of: rebase.target,
                 preferedLoadAddress: preferedLoadAddress
             )
         case .arm64e_shared_cache:
-            return numericCast(rebase.target)
+            return rebase.target
         case .arm64e_segmented(let info): // FIXME: Check when new dylds are released.
             guard let machO else {
                 return nil
