@@ -33,8 +33,14 @@ public struct DyldChainedImportGeneral: DyldChainedImportProtocol {
         self.layout = layout
     }
 
+    /// Library ordinal in the range `-15 ... 240`.
+    ///
+    /// Like dyld, only raw values above `0xF0` are treated as negative.
+    ///
+    /// [dyld implementation](https://github.com/apple-oss-distributions/dyld/blob/fd8d0c4d52320ebf64db34f3cb280310d905c5ae/mach_o/ChainedFixups.cpp#L105-L109)
     public var libraryOrdinal: Int {
-        numericCast(Int8(bitPattern: UInt8(layout.lib_ordinal)))
+        let ordinal = UInt8(layout.lib_ordinal)
+        return ordinal > 0xF0 ? Int(Int8(bitPattern: ordinal)) : Int(ordinal)
     }
 
     public var isWeakImport: Bool {
@@ -60,8 +66,14 @@ public struct DyldChainedImportAddend: DyldChainedImportProtocol {
         self.layout = layout
     }
 
+    /// Library ordinal in the range `-15 ... 240`.
+    ///
+    /// Like dyld, only raw values above `0xF0` are treated as negative.
+    ///
+    /// [dyld implementation](https://github.com/apple-oss-distributions/dyld/blob/fd8d0c4d52320ebf64db34f3cb280310d905c5ae/mach_o/ChainedFixups.cpp#L119-L123)
     public var libraryOrdinal: Int {
-        numericCast(Int8(bitPattern: UInt8(layout.lib_ordinal)))
+        let ordinal = UInt8(layout.lib_ordinal)
+        return ordinal > 0xF0 ? Int(Int8(bitPattern: ordinal)) : Int(ordinal)
     }
 
     public var isWeakImport: Bool {
@@ -87,8 +99,14 @@ public struct DyldChainedImportAddend64: DyldChainedImportProtocol {
         self.layout = layout
     }
 
+    /// Library ordinal in the range `-15 ... 65520`.
+    ///
+    /// Like dyld, only raw values above `0xFFF0` are treated as negative.
+    ///
+    /// [dyld implementation](https://github.com/apple-oss-distributions/dyld/blob/fd8d0c4d52320ebf64db34f3cb280310d905c5ae/mach_o/ChainedFixups.cpp#L133-L137)
     public var libraryOrdinal: Int {
-        numericCast(Int16(bitPattern: UInt16(layout.lib_ordinal)))
+        let ordinal = UInt16(layout.lib_ordinal)
+        return ordinal > 0xFFF0 ? Int(Int16(bitPattern: ordinal)) : Int(ordinal)
     }
 
     public var isWeakImport: Bool {
