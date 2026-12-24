@@ -41,17 +41,33 @@ final class BindOperationTests: XCTestCase {
         }
     }
 
-    func testUnknownSpecialOrdinalKeepsReturningNil() {
-        let bytes: [UInt8] = [0x31, 0x90]
-        bytes.withUnsafeBufferPointer { buffer in
-            var nextOffset = 0
-            for _ in 0..<3 {
-                let operation = BindOperation.readNext(
-                    basePointer: buffer.baseAddress!,
-                    bindSize: buffer.count,
-                    nextOffset: &nextOffset
+    func testIteratorsStayFinishedAfterDecodeFailure() {
+        let vectors: [[UInt8]] = [
+            [0xE0, 0x90],       // unknown opcode
+            [0xD2, 0x90],       // unknown threaded subopcode
+            [0x31, 0x90],       // unknown special ordinal
+            [0x20, 0x90],       // truncated ULEB128
+            [0x60, 0x90],       // truncated SLEB128
+            [0x40, 0x90],       // unterminated symbol
+            [0xC0, 0x01, 0x90]  // truncated skip after a valid count
+        ]
+        for bytes in vectors {
+            func check<I: IteratorProtocol>(_ input: I) where I.Element == BindOperation {
+                var iterator = input
+                XCTAssertNil(iterator.next(), "\(bytes)")
+                // The trailing 0x90 must never be decoded as DO_BIND.
+                XCTAssertNil(iterator.next(), "\(bytes)")
+            }
+
+            let file = MachOFile.BindOperations(
+                data: Data(bytes), bindOffset: 0, bindSize: bytes.count
+            )
+            check(file.makeIterator())
+            bytes.withUnsafeBufferPointer { buffer in
+                let image = MachOImage.BindOperations(
+                    basePointer: buffer.baseAddress!, bindSize: buffer.count
                 )
-                XCTAssertNil(operation)
+                check(image.makeIterator())
             }
         }
     }
