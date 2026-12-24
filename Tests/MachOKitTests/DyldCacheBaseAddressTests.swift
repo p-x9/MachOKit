@@ -117,12 +117,15 @@ final class DyldCacheBaseAddressTests: XCTestCase {
                 XCTAssertEqual(cache.slide, slide)
                 XCTAssertEqual(cache.dylibsTrie?.basePointer, ptr + 0x800)
                 XCTAssertEqual(cache.programsTrie?.basePointer, ptr + 0x880)
-                XCTAssertEqual(cache.dylibsPrebuiltLoaderSet?.address, Int(bitPattern: ptr + 0x900))
-                XCTAssertEqual(cache.functionVariantInfo?.address, Int(bitPattern: ptr + 0xA00))
+                // `address` is unslid. The slide is applied when reading.
+                let base = try XCTUnwrap(cache.mappingInfos?.first).address
+                XCTAssertEqual(cache.dylibsPrebuiltLoaderSet?.address, base + 0x900)
                 XCTAssertEqual(
                     cache.prebuiltLoaderSet(for: .init(name: "", offset: 0x10))?.address,
-                    Int(bitPattern: ptr + 0xB10)
+                    base + 0xB10
                 )
+                XCTAssertEqual(cache.functionVariantInfo?.address, base + 0xA00)
+                XCTAssertEqual(cache.pointer(forUnslidAddress: base + 0xA00), ptr + 0xA00)
             }
         }
     }

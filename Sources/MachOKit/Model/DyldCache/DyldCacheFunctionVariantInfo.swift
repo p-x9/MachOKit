@@ -13,12 +13,16 @@ public struct DyldCacheFunctionVariantInfo: LayoutWrapper, Sendable {
     public typealias Layout = dyld_cache_function_variant_info
 
     public var layout: Layout
-    public var address: Int
+
+    /// Address where this info is located.
+    ///
+    /// Slides after loading are not included.
+    public var address: UInt64
 }
 
 extension DyldCacheFunctionVariantInfo {
     public func entries(in cache: DyldCacheLoaded) -> MemorySequence<DyldCacheFunctionVariantEntry>? {
-        guard let basePointer = UnsafeRawPointer(bitPattern: address) else {
+        guard let basePointer = cache.pointer(forUnslidAddress: address) else {
             return nil
         }
         return .init(
@@ -42,7 +46,7 @@ extension DyldCacheFunctionVariantInfo {
     internal func _entries<Cache: _DyldCacheFileRepresentable>(
         in cache: Cache
     ) -> DataSequence<DyldCacheFunctionVariantEntry>? {
-        guard let offset = cache.fileOffset(of: numericCast(address)) else {
+        guard let offset = cache.fileOffset(of: address) else {
             return nil
         }
         return cache.fileHandle.readDataSequence(
