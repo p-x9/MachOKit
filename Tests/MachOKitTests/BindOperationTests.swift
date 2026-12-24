@@ -40,4 +40,19 @@ final class BindOperationTests: XCTestCase {
             XCTAssertEqual(operations.map(\.opcode), [.set_dylib_ordinal_imm])
         }
     }
+
+    func testUnknownSpecialOrdinalKeepsReturningNil() {
+        let bytes: [UInt8] = [0x31, 0x90]
+        bytes.withUnsafeBufferPointer { buffer in
+            var nextOffset = 0
+            for _ in 0..<3 {
+                let operation = BindOperation.readNext(
+                    basePointer: buffer.baseAddress!,
+                    bindSize: buffer.count,
+                    nextOffset: &nextOffset
+                )
+                XCTAssertNil(operation)
+            }
+        }
+    }
 }
