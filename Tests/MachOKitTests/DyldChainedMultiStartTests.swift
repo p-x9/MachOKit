@@ -68,6 +68,19 @@ final class DyldChainedMultiStartTests: XCTestCase {
         }
     }
 
+    func testSegmentOffsetAboveInt64MaxIsPreserved() throws {
+        let segmentOffset = UInt64(Int64.max) + 1
+        var data = fixture()
+        store(segmentOffset, in: &data, at: payloadOffset + segmentStartsOffset + 8)
+        try checkFixture(data) { fixups, segment, machO in
+            let offsets = [0x10, 0x20, 0x40, 0x1020].map { segmentOffset + $0 }
+            XCTAssertEqual(fixups.pointers(of: segment, in: machO).map(\.offset), offsets)
+            for offset in offsets {
+                XCTAssertEqual(fixups.pointer(for: offset, in: machO)?.offset, offset)
+            }
+        }
+    }
+
     func testUnrepresentableSegmentOffsetIsRejected() throws {
         var data = fixture()
         store(UInt64.max - 8, in: &data, at: payloadOffset + segmentStartsOffset + 8)
