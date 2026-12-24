@@ -80,12 +80,20 @@ extension MachORepresentable where IndirectSymbols.Index == Int {
         return result
     }
 
+    /// - Parameter addendLoader: Reads the addend of an external relocation from
+    ///   its slot, zero-extended to 64 bits. The slot lies within `segment` and
+    ///   is `size` bytes long, 4 or 8.
     internal func _classicBindingSymbols(
-        addendLoader: (_ address: UInt64) -> Int64
+        addendLoader: (
+            _ segment: any SegmentCommandProtocol,
+            _ address: UInt64,
+            _ size: Int
+        ) -> UInt64?
     ) -> [ClassicBindingSymbol]? {
         guard _usesClassicBinds else { return [] }
 
         let loadCommands = self.loadCommands
+        let segments = self.segments
 
         guard let text: any SegmentCommandProtocol = loadCommands.text64 ?? loadCommands.text else {
             return nil
@@ -137,14 +145,20 @@ extension MachORepresentable where IndirectSymbols.Index == Int {
                 if info.layout.r_type == 0 || isKextBranch {
                     // Like dyld, read 8 bytes for r_length 3 and 4 bytes, zero-extended, otherwise.
                     // https://github.com/apple-oss-distributions/dyld/blob/fd8d0c4d52320ebf64db34f3cb280310d905c5ae/common/MachOAnalyzer.cpp#L1768
-                    let raw = addendLoader(address)
-                    addend = info.length == .quad ? raw : Int64(UInt32(truncatingIfNeeded: raw))
+                    let size = info.length == .quad ? 8 : 4
+                    let segment = segments.first {
+                        guard let range = $0.virtualMemoryRange else { return false }
+                        return range.contains(address) && UInt64(size) <= range.upperBound - address
+                    }
+                    if let segment, let value = addendLoader(segment, address, size) {
+                        addend = Int64(bitPattern: value)
+                    }
                 }
                 // In prebound images the slot already points at the symbol, so ld64
                 // subtracts its prebound address. dyld does not.
                 // https://github.com/apple-oss-distributions/ld64/blob/59a99ab60399c5e6c49e6945a9e1049c42b71135/src/other/dyldinfo.cpp#L2546-L2550
                 if header.flags.contains(.prebound) {
-                    addend -= numericCast(symbol.offset)
+                    addend &-= Int64(bitPattern: symbol.rawValue)
                 }
                 result.append(
                     .init(

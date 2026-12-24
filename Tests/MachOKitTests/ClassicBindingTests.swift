@@ -57,7 +57,12 @@ final class ClassicBindingTests: XCTestCase {
             withUnsafeBytes(of: record) { data.replaceSubrange(0x2fe8 ..< 0x2ff0, with: $0) }
             // The external relocation targets __DATA + 0x20 (file offset 0x1020).
             withUnsafeBytes(of: slot) { data.replaceSubrange(0x1020 ..< 0x1028, with: $0) }
-            return try MachOFile(data: data).classicBindingSymbols?.map(\.addend) ?? []
+            let addends = try MachOFile(data: data).classicBindingSymbols?.map(\.addend) ?? []
+            data.withUnsafeBytes { bytes in
+                let image = MachOImage(ptr: bytes.baseAddress!.assumingMemoryBound(to: mach_header.self))
+                XCTAssertEqual(image.classicBindingSymbols?.map(\.addend), addends)
+            }
+            return addends
         }
         // X86_64_RELOC_UNSIGNED, r_length 3: the slot holds the addend.
         XCTAssertEqual(try binds(record: 0x0e000000_00000020, slot: 0x10), [0x10, 0])
@@ -80,10 +85,7 @@ final class ClassicBindingTests: XCTestCase {
         for command in [LoadCommandType.dyldInfo, .dyldInfoOnly, .dyldChainedFixups] {
             let pointers = fixture(flags: UInt32(S_NON_LAZY_SYMBOL_POINTERS), localCount: 2, fixupCommand: command)
             XCTAssertEqual(try MachOFile(data: pointers).classicBindingSymbols?.count, 0, "\(command)")
-            // No external relocations here: MachOImage reads their addends at the
-            // unslid address (#394), which would crash the test run on regression.
-            let slots = fixture(flags: UInt32(S_NON_LAZY_SYMBOL_POINTERS), fixupCommand: command)
-            slots.withUnsafeBytes { bytes in
+            pointers.withUnsafeBytes { bytes in
                 let image = MachOImage(ptr: bytes.baseAddress!.assumingMemoryBound(to: mach_header.self))
                 XCTAssertEqual(image.classicBindingSymbols?.count, 0, "\(command)")
             }
