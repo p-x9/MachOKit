@@ -397,7 +397,7 @@ extension DyldChainedFixupPointerInfo {
 // MARK: - Rebase & Bind Layout
 
 public protocol DyldChainedPointerContentRebase: LayoutWrapper, Sendable {
-    var target: Int { get }
+    var target: UInt64 { get }
     var next: Int { get }
     var isAuth: Bool { get }
     var unpackedTarget: UInt64 { get }
@@ -405,7 +405,7 @@ public protocol DyldChainedPointerContentRebase: LayoutWrapper, Sendable {
 
 extension DyldChainedPointerContentRebase {
     public var isAuth: Bool { false }
-    public var unpackedTarget: UInt64 { numericCast(target) }
+    public var unpackedTarget: UInt64 { target }
 }
 
 public protocol DyldChainedPointerContentBind: LayoutWrapper, Sendable {
@@ -432,8 +432,8 @@ public struct DyldChainedPtrArm64eRebase: DyldChainedPointerContentRebase {
         self.layout = layout
     }
 
-    public var target: Int {
-        numericCast(layout.target)
+    public var target: UInt64 {
+        layout.target
     }
 
     public var next: Int {
@@ -487,8 +487,8 @@ public struct DyldChainedPtrArm64eAuthRebase: DyldChainedPointerContentRebase {
         self.layout = layout
     }
 
-    public var target: Int {
-        numericCast(layout.target)
+    public var target: UInt64 {
+        layout.target
     }
 
     public var next: Int {
@@ -537,8 +537,8 @@ public struct DyldChainedPtr64Rebase: DyldChainedPointerContentRebase {
         self.layout = layout
     }
 
-    public var target: Int {
-        numericCast(layout.target)
+    public var target: UInt64 {
+        layout.target
     }
 
     public var next: Int {
@@ -648,8 +648,8 @@ public struct DyldChainedPtr64KernelCacheRebase: DyldChainedPointerContentRebase
         self.layout = layout
     }
 
-    public var target: Int {
-        numericCast(layout.target)
+    public var target: UInt64 {
+        layout.target
     }
 
     public var next: Int {
@@ -673,7 +673,7 @@ public struct DyldChainedPtr32Rebase: DyldChainedPointerContentRebase {
         self.layout = layout
     }
 
-    public var target: Int {
+    public var target: UInt64 {
         numericCast(layout.target)
     }
 
@@ -715,7 +715,7 @@ public struct DyldChainedPtr32CacheRebase: DyldChainedPointerContentRebase {
         self.layout = layout
     }
 
-    public var target: Int {
+    public var target: UInt64 {
         numericCast(layout.target)
     }
 
@@ -734,7 +734,7 @@ public struct DyldChainedPtr32FirmwareRebase: DyldChainedPointerContentRebase {
         self.layout = layout
     }
 
-    public var target: Int {
+    public var target: UInt64 {
         numericCast(layout.target)
     }
 
@@ -753,8 +753,8 @@ public struct DyldChainedPtrArm64eSharedCacheRebase: DyldChainedPointerContentRe
         self.layout = layout
     }
 
-    public var target: Int {
-        numericCast(layout.runtimeOffset)
+    public var target: UInt64 {
+        layout.runtimeOffset
     }
 
     public var next: Int {
@@ -776,8 +776,8 @@ public struct DyldChainedPtrArm64eSharedCacheAuthRebase: DyldChainedPointerConte
         self.layout = layout
     }
 
-    public var target: Int {
-        numericCast(layout.runtimeOffset)
+    public var target: UInt64 {
+        layout.runtimeOffset
     }
 
     public var next: Int {
@@ -802,7 +802,7 @@ public struct DyldChainedPtrArm64eSegmentedRebase: DyldChainedPointerContentReba
         self.layout = layout
     }
 
-    public var target: Int {
+    public var target: UInt64 {
         numericCast(layout.targetSegOffset)
     }
 
@@ -822,7 +822,7 @@ public struct DyldChainedPtrArm64eSegmentedAuthRebase: DyldChainedPointerContent
     }
 
     /// @available(*, unavailable)
-    public var target: Int {
+    public var target: UInt64 {
         0
     }
 
