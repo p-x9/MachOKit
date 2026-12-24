@@ -36,6 +36,12 @@ extension FunctionStart {
             return nil
         }
 
+        // The list ends with a zero delta. What follows is padding to pointer alignment.
+        guard additionalOffset != 0 else {
+            nextOffset = functionStartsSize
+            return nil
+        }
+
         return .init(offset: lastFunctionOffset &+ additionalOffset)
     }
 }
