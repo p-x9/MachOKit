@@ -240,6 +240,9 @@ extension ObjCOptimization {
     internal func _headerOptimizationRO32<Cache: _DyldCacheFileRepresentable>(
         in cache: Cache
     ) -> ObjCHeaderOptimizationRO32? {
+        guard layout.headerInfoROCacheOffset > 0 else {
+            return nil
+        }
         let offset = layout.headerInfoROCacheOffset
         guard let baseAddress = cache.mainCacheUnslidLoadAddress else { return nil }
         guard let resolvedOffset = cache.fileOffset(
