@@ -673,13 +673,28 @@ extension MachOFile {
 
     public var classicBindingSymbols: [ClassicBindingSymbol]? {
         _classicBindingSymbols(
-            addendLoader: { address in
-                guard let fileOffset = fileOffset(of: address) else {
-                    return 0
+            addendLoader: { segment, address, size in
+                // Zero-fill memory has no bytes in the file.
+                guard let range = segment.fileBackedVirtualMemoryRange,
+                      range.contains(address),
+                      UInt64(size) <= range.upperBound - address,
+                      let fileOffset = fileOffset(of: address),
+                      let offset = Int(exactly: fileOffset),
+                      let data = try? fileHandle.readData(
+                        offset: headerStartOffset + offset,
+                        length: size
+                      ) else {
+                    return nil
                 }
-                return fileHandle.read(
-                    offset: fileOffset + numericCast(headerStartOffset)
-                )
+                return data.withUnsafeBytes {
+                    if size == 8 {
+                        let value = $0.loadUnaligned(as: UInt64.self)
+                        return isSwapped ? value.byteSwapped : value
+                    } else {
+                        let value = $0.loadUnaligned(as: UInt32.self)
+                        return UInt64(isSwapped ? value.byteSwapped : value)
+                    }
+                }
             }
         )
     }
