@@ -199,9 +199,13 @@ extension DyldCacheLoaded {
               header.hasProperty(\.localSymbolsSize) else {
             return nil
         }
-        return ptr
-            .advanced(by: numericCast(header.localSymbolsOffset))
-            .autoBoundPointee()
+        let offset = header.localSymbolsOffset
+        return .init(
+            layout: ptr
+                .advanced(by: numericCast(offset))
+                .autoBoundPointee(),
+            offset: numericCast(offset)
+        )
     }
 }
 
@@ -368,9 +372,10 @@ extension DyldCacheLoaded {
               header.hasProperty(\.objcOptsSize) else {
             return nil
         }
-        return ptr
+        let optimization: ObjCOptimization = ptr
             .advanced(by: numericCast(header.objcOptsOffset))
             .autoBoundPointee()
+        return optimization
     }
 
     public var oldObjcOptimization: OldObjCOptimization? {
@@ -423,9 +428,10 @@ extension DyldCacheLoaded {
               header.hasProperty(\.swiftOptsSize) else {
             return nil
         }
-        return ptr
+        let optimization: SwiftOptimization = ptr
             .advanced(by: numericCast(header.swiftOptsOffset))
             .autoBoundPointee()
+        return optimization
     }
 
     public var dynamicData: DyldCacheDynamicData? {
@@ -433,9 +439,10 @@ extension DyldCacheLoaded {
               mainCacheHeader.hasProperty(\.dynamicDataMaxSize) else {
             return nil
         }
-        return ptr
+        let data: DyldCacheDynamicData = ptr
             .advanced(by: numericCast(header.dynamicDataOffset))
             .autoBoundPointee()
+        return data
     }
 
     public var tproMappings: MemorySequence<DyldCacheTproMappingInfo>? {

@@ -79,9 +79,10 @@ public struct ObjCHeaderInfoRO64: LayoutWrapper, ObjCHeaderInfoROProtocol {
 
     public func imageInfo(in cache: DyldCacheLoaded) -> ObjCImageInfo? {
         guard let offset = imageInfoOffset else { return nil }
-        return cache.ptr
+        let imageInfo: ObjCImageInfo = cache.ptr
             .advanced(by: numericCast(offset))
             .autoBoundPointee()
+        return imageInfo
     }
 
     public func imageInfo(in cache: FullDyldCache) -> ObjCImageInfo? {
@@ -194,9 +195,10 @@ public struct ObjCHeaderInfoRO32: LayoutWrapper, ObjCHeaderInfoROProtocol {
 
     public func imageInfo(in cache: DyldCacheLoaded) -> ObjCImageInfo? {
         guard let offset = imageInfoOffset else { return nil }
-        return cache.ptr
+        let imageInfo: ObjCImageInfo = cache.ptr
             .advanced(by: numericCast(offset))
             .autoBoundPointee()
+        return imageInfo
     }
 
     public func imageInfo(in cache: FullDyldCache) -> ObjCImageInfo? {
