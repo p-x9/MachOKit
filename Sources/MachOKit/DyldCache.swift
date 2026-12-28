@@ -84,7 +84,7 @@ public class DyldCache: DyldCacheRepresentable, _DyldCacheFileRepresentable {
         )
 
         // read header
-        self.header = try! fileHandle.read(
+        self.header = try fileHandle.read(
             offset: 0
         )
 
@@ -255,7 +255,14 @@ extension DyldCache {
 
     /// Sequence of image infos.
     public var imageInfos: DataSequence<DyldCacheImageInfo>? {
-        guard header.imagesCount > 0 else { return nil }
+        guard header.imagesCount > 0,
+              isInFile(
+                offset: numericCast(header.imagesOffset),
+                numberOfElements: numericCast(header.imagesCount),
+                elementSize: DyldCacheImageInfo.layoutSize
+              ) else {
+            return nil
+        }
         return fileHandle.readDataSequence(
             offset: numericCast(header.imagesOffset),
             numberOfElements: header.imagesCount
@@ -265,7 +272,12 @@ extension DyldCache {
     /// Sequence of image text infos.
     public var imageTextInfos: DataSequence<DyldCacheImageTextInfo>? {
         guard header.imagesTextCount > 0,
-              header.hasProperty(\.imagesTextCount) else {
+              header.hasProperty(\.imagesTextCount),
+              isInFile(
+                offset: header.imagesTextOffset,
+                numberOfElements: header.imagesTextCount,
+                elementSize: DyldCacheImageTextInfo.layoutSize
+              ) else {
             return nil
         }
         return fileHandle.readDataSequence(
@@ -397,12 +409,34 @@ extension DyldCache {
 
 extension DyldCache {
     public var codeSign: MachOFile.CodeSign? {
-        .init(
-            fileSlice: try! fileHandle.fileSlice(
-                offset: numericCast(header.codeSignatureOffset),
-                length: numericCast(header.codeSignatureSize)
-            )
-        )
+        guard let offset = Int(exactly: header.codeSignatureOffset),
+              let length = Int(exactly: header.codeSignatureSize),
+              let fileSlice = try? fileHandle.fileSlice(
+                offset: offset,
+                length: length
+              ) else {
+            return nil
+        }
+        return .init(fileSlice: fileSlice)
+    }
+}
+
+extension DyldCache {
+    /// Whether `numberOfElements` elements of `elementSize` bytes starting at
+    /// `offset` all lie inside the file.
+    ///
+    /// The values come from the cache header, so they may be out of range for
+    /// a truncated or corrupted cache.
+    fileprivate func isInFile(
+        offset: UInt64,
+        numberOfElements: UInt64,
+        elementSize: Int
+    ) -> Bool {
+        let (length, lengthOverflow) = numberOfElements
+            .multipliedReportingOverflow(by: UInt64(elementSize))
+        let (end, endOverflow) = offset.addingReportingOverflow(length)
+        guard !lengthOverflow, !endOverflow else { return false }
+        return end <= UInt64(fileHandle.size)
     }
 }
 
