@@ -8,7 +8,7 @@
 
 import Foundation
 
-public struct VMProtection: BitFlags {
+public struct VMProtection: BitFlags, Hashable {
     public typealias RawValue = vm_prot_t
 
     public let rawValue: RawValue

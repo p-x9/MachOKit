@@ -8,7 +8,7 @@
 
 import Foundation
 
-public struct SegmentCommandFlags: BitFlags {
+public struct SegmentCommandFlags: BitFlags, Hashable {
     public typealias RawValue = UInt32
 
     public let rawValue: RawValue
