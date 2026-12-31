@@ -211,19 +211,13 @@ extension TrieTreeProtocol {
 
             if currentLabel.starts(with: prefix),
                let current {
-                var result: [(String, Int, Content)] = []
-                if let content = current.content {
-                    result.append(
-                        (currentLabel, numericCast(current.offset), content)
-                    )
-                }
+                // Includes `current` itself if it is a terminal
                 var terminals: [(String, Element)] = []
                 _recurseTrieTerminal(currentName: currentLabel, entry: current, result: &terminals)
-                result += terminals.compactMap {
+                return terminals.compactMap {
                     guard let content = $1.content else { return nil }
                     return ($0, $1.offset, content)
                 }
-                return result
             }
         }
         return []
