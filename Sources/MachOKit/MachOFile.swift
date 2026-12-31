@@ -679,9 +679,14 @@ extension MachOFile {
                       range.contains(address),
                       UInt64(size) <= range.upperBound - address,
                       let fileOffset = fileOffset(of: address),
-                      let offset = Int(exactly: fileOffset),
+                      let offset = Int(exactly: fileOffset) else {
+                    return nil
+                }
+                let (start, overflow) = headerStartOffset
+                    .addingReportingOverflow(offset)
+                guard !overflow,
                       let data = try? fileHandle.readData(
-                        offset: headerStartOffset + offset,
+                        offset: start,
                         length: size
                       ) else {
                     return nil
