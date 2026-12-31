@@ -9,7 +9,7 @@
 import Foundation
 import MachOKitC
 
-public struct CodeSignExecSegmentFlags: BitFlags {
+public struct CodeSignExecSegmentFlags: BitFlags, Hashable {
     public typealias RawValue = UInt64
 
     public let rawValue: RawValue

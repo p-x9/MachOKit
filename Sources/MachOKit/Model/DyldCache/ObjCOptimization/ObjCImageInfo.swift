@@ -29,7 +29,7 @@ extension ObjCImageInfo {
     }
 }
 
-public struct ObjCImageInfoFlags: BitFlags {
+public struct ObjCImageInfoFlags: BitFlags, Hashable {
     public typealias RawValue = UInt32
 
     public var rawValue: RawValue

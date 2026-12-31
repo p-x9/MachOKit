@@ -8,7 +8,7 @@
 
 import Foundation
 
-public struct SymbolDescription: BitFlags {
+public struct SymbolDescription: BitFlags, Hashable {
     public typealias RawValue = Int32
 
     public let rawValue: RawValue
