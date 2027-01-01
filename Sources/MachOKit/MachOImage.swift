@@ -129,11 +129,16 @@ extension MachOImage {
     ///
     /// It is the same value that can be obtained by `_dyld_get_image_vmaddr_slide`.
     ///
+    /// Like dyld's `intptr_t` slide, it is computed with wrapping arithmetic
+    /// at pointer width, so add it to an unslid address with `&+`.
+    ///
     /// [Reference of implementation]( https://github.com/apple-oss-distributions/dyld/blob/d1a0f6869ece370913a3f749617e457f3b4cd7c4/mach_o/Header.cpp#L1354)
     public var vmaddrSlide: Int? {
-        let ptr = Int(bitPattern: ptr)
         guard let preferredLoadAddress else { return nil }
-        return ptr - numericCast(preferredLoadAddress)
+        return Int(
+            bitPattern: UInt(bitPattern: ptr)
+                &- UInt(truncatingIfNeeded: preferredLoadAddress)
+        )
     }
 }
 
@@ -186,6 +191,36 @@ extension MachOImage {
 }
 
 extension MachOImage {
+    public var segments: [any SegmentCommandProtocol] {
+        if is64Bit {
+            return Array(loadCommands._uncheckedInfos(.segment64, as: SegmentCommand64.self))
+        }
+        return Array(loadCommands._uncheckedInfos(.segment, as: SegmentCommand.self))
+    }
+
+    public var segments64: AnySequence<SegmentCommand64> {
+        AnySequence(loadCommands._uncheckedInfos(.segment64, as: SegmentCommand64.self))
+    }
+
+    public var segments32: AnySequence<SegmentCommand> {
+        AnySequence(loadCommands._uncheckedInfos(.segment, as: SegmentCommand.self))
+    }
+
+    public var preferredLoadAddress: UInt64? {
+        let loadCommands = self.loadCommands
+        if let text = loadCommands._uncheckedInfos(.segment64, as: SegmentCommand64.self)
+            .first(where: { $0.segname == SEG_TEXT }) {
+            return text.vmaddr
+        }
+        if let text = loadCommands._uncheckedInfos(.segment, as: SegmentCommand.self)
+            .first(where: { $0.segname == SEG_TEXT }) {
+            return numericCast(text.vmaddr)
+        }
+        return nil
+    }
+}
+
+extension MachOImage {
     public var sections64: [Section64] {
         segments64.map {
             $0.sections(cmdsStart: cmdsStartPtr)
@@ -229,26 +264,10 @@ extension MachOImage {
     public typealias IndirectSymbols = MemorySequence<IndirectSymbol>
 
     public var indirectSymbols: IndirectSymbols? {
-        let fileSlide: Int
         guard let dysymtab = loadCommands.dysymtab else { return nil }
-
-        if let text = loadCommands.text64,
-           let linkedit = loadCommands.linkedit64 {
-            fileSlide = numericCast(linkedit.vmaddr) - numericCast(text.vmaddr) - numericCast(linkedit.fileoff)
-        } else if let text = loadCommands.text,
-                  let linkedit = loadCommands.linkedit {
-            fileSlide = numericCast(linkedit.vmaddr) - numericCast(text.vmaddr) - numericCast(linkedit.fileoff)
-        } else {
-            return nil
-        }
-
-        return .init(
-            basePointer: ptr
-                .advanced(
-                    by: fileSlide + numericCast(dysymtab.indirectsymoff)
-                )
-                .assumingMemoryBound(to: IndirectSymbol.self),
-            numberOfElements: numericCast(dysymtab.nindirectsyms)
+        return linkEditSequence(
+            offset: dysymtab.indirectsymoff,
+            count: dysymtab.nindirectsyms
         )
     }
 }
@@ -336,7 +355,7 @@ extension MachOImage {
         return .init(
             basePointer: start
                 .assumingMemoryBound(to: UInt16.self),
-            offset: Int(bitPattern: start) - Int(bitPattern: ptr),
+            offset: ptr.distance(to: start),
             tableSize: numericCast(section.size)
         )
     }
@@ -535,7 +554,7 @@ extension MachOImage {
         inSection sectionNumber: Int = 0,
         isGlobalOnly: Bool = false
     ) -> Symbol? {
-        let offset = Int(bitPattern: address) - Int(bitPattern: ptr)
+        let offset = ptr.distance(to: address)
         return closestSymbol(
             at: offset,
             inSection: sectionNumber,
@@ -556,7 +575,7 @@ extension MachOImage {
         inSection sectionNumber: Int = 0,
         isGlobalOnly: Bool = false
     ) -> [Symbol] {
-        let offset = Int(bitPattern: address) - Int(bitPattern: ptr)
+        let offset = ptr.distance(to: address)
         return closestSymbols(
             at: offset,
             inSection: sectionNumber,
@@ -573,7 +592,7 @@ extension MachOImage {
         for address: UnsafeRawPointer,
         isGlobalOnly: Bool = false
     ) -> Symbol? {
-        let offset = Int(bitPattern: address) - Int(bitPattern: ptr)
+        let offset = ptr.distance(to: address)
         return symbol(for: offset, isGlobalOnly: isGlobalOnly)
     }
 
@@ -589,7 +608,7 @@ extension MachOImage {
         for address: UnsafeRawPointer,
         isGlobalOnly: Bool = false
     ) -> [Symbol] {
-        let offset = Int(bitPattern: address) - Int(bitPattern: ptr)
+        let offset = ptr.distance(to: address)
         return symbols(for: offset, isGlobalOnly: isGlobalOnly)
     }
 }
@@ -699,22 +718,12 @@ extension MachOImage {
 extension MachOImage {
     public var externalRelocations: MemorySequence<Relocation>? {
         guard let dysymtab = loadCommands.dysymtab else { return nil }
+        return linkEditSequence(offset: dysymtab.extreloff, count: dysymtab.nextrel)
+    }
 
-        let linkedit: (any SegmentCommandProtocol)? = loadCommands.linkedit64 ?? loadCommands.linkedit
-
-        guard let linkedit,
-              let vmaddrSlide,
-              let start = linkedit.startPtr(vmaddrSlide: vmaddrSlide) else {
-            return nil
-        }
-
-        return .init(
-            basePointer: start
-                .advanced(by: -linkedit.fileOffset)
-                .advanced(by: numericCast(dysymtab.extreloff))
-                .assumingMemoryBound(to: Relocation.self),
-            numberOfElements: numericCast(dysymtab.nextrel)
-        )
+    public var localRelocations: MemorySequence<Relocation>? {
+        guard let dysymtab = loadCommands.dysymtab else { return nil }
+        return linkEditSequence(offset: dysymtab.locreloff, count: dysymtab.nlocrel)
     }
 
     public var classicBindingSymbols: [ClassicBindingSymbol]? {
@@ -786,6 +795,49 @@ extension MachOImage {
 }
 
 extension MachOImage {
+    /// Byte offset from the mach header to file offset 0 as mapped through
+    /// `__LINKEDIT`: `linkedit.vmaddr - text.vmaddr - linkedit.fileoff`.
+    ///
+    /// Add a `__LINKEDIT` file offset (such as `symoff`) to it to get that
+    /// data's offset from the header. It is computed with wrapping
+    /// arithmetic at pointer width, like `vmaddrSlide`, and may be negative.
+    static func linkEditFileSlide(
+        text: SegmentCommand64,
+        linkedit: SegmentCommand64
+    ) -> Int {
+        _linkEditFileSlide(
+            textVMAddr: text.layout.vmaddr,
+            linkeditVMAddr: linkedit.layout.vmaddr,
+            linkeditFileOffset: linkedit.layout.fileoff
+        )
+    }
+
+    /// The 32-bit form of `linkEditFileSlide(text:linkedit:)`.
+    static func linkEditFileSlide(
+        text: SegmentCommand,
+        linkedit: SegmentCommand
+    ) -> Int {
+        _linkEditFileSlide(
+            textVMAddr: UInt64(text.layout.vmaddr),
+            linkeditVMAddr: UInt64(linkedit.layout.vmaddr),
+            linkeditFileOffset: UInt64(linkedit.layout.fileoff)
+        )
+    }
+
+    private static func _linkEditFileSlide(
+        textVMAddr: UInt64,
+        linkeditVMAddr: UInt64,
+        linkeditFileOffset: UInt64
+    ) -> Int {
+        Int(
+            bitPattern: UInt(
+                truncatingIfNeeded: linkeditVMAddr &- textVMAddr &- linkeditFileOffset
+            )
+        )
+    }
+}
+
+extension MachOImage {
     /// Resolves a file-offset range within the image's file-backed `__LINKEDIT`.
     /// Assumes the image's segment mappings are valid, as with other image reads.
     internal func _ptrForLinkEditData(
@@ -814,11 +866,43 @@ extension MachOImage {
             return nil
         }
 
-        let (start, startOverflow) = Int(bitPattern: segmentStart)
-            .addingReportingOverflow(relativeOffset)
-        let (_, pointerEndOverflow) = start.addingReportingOverflow(length)
+        // Runtime addresses are unsigned, so check against the top of the
+        // address space rather than Int.max.
+        let (start, startOverflow) = UInt(bitPattern: segmentStart)
+            .addingReportingOverflow(UInt(relativeOffset))
+        let (_, pointerEndOverflow) = start.addingReportingOverflow(UInt(length))
         guard !startOverflow, !pointerEndOverflow else { return nil }
         return UnsafeRawPointer(bitPattern: start)
+    }
+
+    /// Reads a fixed-size table using the file offset and entry count from a load command.
+    private func linkEditSequence<Element>(offset: UInt32, count: UInt32) -> MemorySequence<Element>? {
+        // An empty table may have offset zero, outside __LINKEDIT.
+        if count == 0 {
+            let linkedit: (any SegmentCommandProtocol)? = loadCommands.linkedit64 ?? loadCommands.linkedit
+            guard let vmaddrSlide, let start = linkedit?.startPtr(vmaddrSlide: vmaddrSlide) else {
+                return nil
+            }
+            return .init(
+                basePointer: start.assumingMemoryBound(to: Element.self),
+                numberOfElements: 0
+            )
+        }
+
+        guard let offset = Int(exactly: offset),
+              let count = Int(exactly: count) else { return nil }
+        let (length, overflow) = count.multipliedReportingOverflow(
+            by: MemoryLayout<Element>.stride
+        )
+        guard !overflow,
+              let start = _ptrForLinkEditData(fileOffset: offset, length: length),
+              Int(bitPattern: start).isMultiple(of: MemoryLayout<Element>.alignment) else {
+            return nil
+        }
+        return .init(
+            basePointer: start.assumingMemoryBound(to: Element.self),
+            numberOfElements: count
+        )
     }
 }
 
@@ -829,11 +913,10 @@ extension MachOImage {
     /// - Returns: `true` if the address is within any segment; otherwise, `false`.
     public func contains(ptr: UnsafeRawPointer) -> Bool {
         let slide = vmaddrSlide ?? 0
-        let address = Int(bitPattern: ptr)
-
-        if slide > address { return false }
-
-        let unslidAddress = address - slide
-        return contains(unslidAddress: numericCast(unslidAddress))
+        // The slide wraps at pointer width, so it is removed the same way.
+        let unslidAddress = UInt64(
+            UInt(bitPattern: ptr) &- UInt(bitPattern: slide)
+        )
+        return contains(unslidAddress: unslidAddress)
     }
 }

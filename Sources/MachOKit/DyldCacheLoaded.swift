@@ -43,7 +43,16 @@ public struct DyldCacheLoaded: DyldCacheRepresentable {
               let info = mappingInfos.first else {
             return nil
         }
-        return Int(bitPattern: ptr) - Int(info.address)
+        // dyld subtracts with wrapping `uintptr_t` arithmetic.
+        return Int(
+            bitPattern: UInt(bitPattern: ptr) &- UInt(truncatingIfNeeded: info.address)
+        )
+    }
+
+    /// Runtime pointer for an unslid address in this cache.
+    internal func pointer(forUnslidAddress address: UInt64) -> UnsafeRawPointer? {
+        guard let slide else { return nil }
+        return UnsafeRawPointer(unslidAddress: address, vmaddrSlide: slide)
     }
 
     /// Target CPU info.
@@ -65,6 +74,11 @@ public struct DyldCacheLoaded: DyldCacheRepresentable {
 
     /// Pointer of main cache
     public var mainCachePtr: UnsafeRawPointer {
+        guard let mainCacheHeader = _mainCacheHeader,
+              mainCacheHeader.hasProperty(\.sharedRegionStart),
+              header.hasProperty(\.sharedRegionStart) else {
+            return ptr
+        }
         let diff = header.sharedRegionStart - mainCacheHeader.sharedRegionStart
         return ptr.advanced(by: -numericCast(diff))
     }
@@ -185,9 +199,13 @@ extension DyldCacheLoaded {
               header.hasProperty(\.localSymbolsSize) else {
             return nil
         }
-        return ptr
-            .advanced(by: numericCast(header.localSymbolsOffset))
-            .autoBoundPointee()
+        let offset = header.localSymbolsOffset
+        return .init(
+            layout: ptr
+                .advanced(by: numericCast(offset))
+                .autoBoundPointee(),
+            offset: numericCast(offset)
+        )
     }
 }
 
@@ -201,7 +219,7 @@ extension DyldCacheLoaded {
         let machOFiles = imageInfos
             .lazy
             .compactMap { info in
-                UnsafeRawPointer(bitPattern: Int(info.address) + slide)
+                UnsafeRawPointer(unslidAddress: info.address, vmaddrSlide: slide)
             }
             .compactMap { ptr in
                 MachOImage(
@@ -214,7 +232,10 @@ extension DyldCacheLoaded {
 
     public var dyld: MachOImage? {
         guard let slide,
-              let ptr = UnsafeRawPointer(bitPattern: Int(header.dyldInCacheMH) + slide) else {
+              let ptr = UnsafeRawPointer(
+                unslidAddress: header.dyldInCacheMH,
+                vmaddrSlide: slide
+              ) else {
             return nil
         }
         
@@ -235,10 +256,12 @@ extension DyldCacheLoaded {
             return nil
         }
 
-        let address = UInt(header.dylibsTrieAddr) + UInt(slide)
         let size = header.dylibsTrieSize
 
-        guard let basePointer = UnsafeRawPointer(bitPattern: address) else {
+        guard let basePointer = UnsafeRawPointer(
+            unslidAddress: header.dylibsTrieAddr,
+            vmaddrSlide: slide
+        ) else {
             return nil
         }
 
@@ -277,10 +300,12 @@ extension DyldCacheLoaded {
               let slide else {
             return nil
         }
-        let address = UInt(header.programTrieAddr) + UInt(slide)
         let size = header.programTrieSize
 
-        guard let basePointer = UnsafeRawPointer(bitPattern: address) else {
+        guard let basePointer = UnsafeRawPointer(
+            unslidAddress: header.programTrieAddr,
+            vmaddrSlide: slide
+        ) else {
             return nil
         }
 
@@ -311,17 +336,16 @@ extension DyldCacheLoaded {
     /// - Returns: prebuiltLoaderSet
     public func prebuiltLoaderSet(for programOffset: ProgramOffset) -> PrebuiltLoaderSet? {
         guard header.programsPBLSetPoolAddr > 0,
-              header.hasProperty(\.programsPBLSetPoolSize),
-              let slide else {
+              header.hasProperty(\.programsPBLSetPoolSize) else {
             return nil
         }
-        let address: Int = numericCast(header.programsPBLSetPoolAddr) + numericCast(programOffset.offset) + slide
-        guard let basePointer = UnsafeRawPointer(bitPattern: address) else {
+        let address = header.programsPBLSetPoolAddr &+ UInt64(programOffset.offset)
+        guard let basePointer = pointer(forUnslidAddress: address) else {
             return nil
         }
         let layout: prebuilt_loader_set = basePointer
             .autoBoundPointee()
-        return .init(layout: layout, address: .init(bitPattern: basePointer))
+        return .init(layout: layout, address: address)
     }
 }
 
@@ -329,12 +353,11 @@ extension DyldCacheLoaded {
     /// PrebuiltLoaderSet of all cached dylibs
     public var dylibsPrebuiltLoaderSet: PrebuiltLoaderSet? {
         guard header.dylibsPBLSetAddr > 0,
-              header.hasProperty(\.dylibsPBLSetAddr),
-              let slide else {
+              header.hasProperty(\.dylibsPBLSetAddr) else {
             return nil
         }
-        let address: Int = numericCast(header.dylibsPBLSetAddr) + slide
-        guard let basePointer = UnsafeRawPointer(bitPattern: address) else {
+        let address = header.dylibsPBLSetAddr
+        guard let basePointer = pointer(forUnslidAddress: address) else {
             return nil
         }
         let layout: prebuilt_loader_set = basePointer
@@ -349,9 +372,10 @@ extension DyldCacheLoaded {
               header.hasProperty(\.objcOptsSize) else {
             return nil
         }
-        return ptr
+        let optimization: ObjCOptimization = ptr
             .advanced(by: numericCast(header.objcOptsOffset))
             .autoBoundPointee()
+        return optimization
     }
 
     public var oldObjcOptimization: OldObjCOptimization? {
@@ -389,10 +413,13 @@ extension DyldCacheLoaded {
         guard let start = __objc_opt_ro.startPtr(
             vmaddrSlide: vmaddrSlide
         ) else { return nil }
+        guard let offset = UInt64(exactly: ptr.distance(to: start)) else {
+            return nil
+        }
 
         return .load(
             from: start,
-            offset: Int(bitPattern: start) - Int(bitPattern: ptr)
+            offset: offset
         )
     }
 
@@ -401,9 +428,10 @@ extension DyldCacheLoaded {
               header.hasProperty(\.swiftOptsSize) else {
             return nil
         }
-        return ptr
+        let optimization: SwiftOptimization = ptr
             .advanced(by: numericCast(header.swiftOptsOffset))
             .autoBoundPointee()
+        return optimization
     }
 
     public var dynamicData: DyldCacheDynamicData? {
@@ -411,9 +439,10 @@ extension DyldCacheLoaded {
               mainCacheHeader.hasProperty(\.dynamicDataMaxSize) else {
             return nil
         }
-        return ptr
+        let data: DyldCacheDynamicData = ptr
             .advanced(by: numericCast(header.dynamicDataOffset))
             .autoBoundPointee()
+        return data
     }
 
     public var tproMappings: MemorySequence<DyldCacheTproMappingInfo>? {
@@ -431,12 +460,11 @@ extension DyldCacheLoaded {
 
     public var functionVariantInfo: DyldCacheFunctionVariantInfo? {
         guard header.functionVariantInfoAddr > 0,
-              header.hasProperty(\.functionVariantInfoSize),
-              let slide else {
+              header.hasProperty(\.functionVariantInfoSize) else {
             return nil
         }
-        let address: Int = numericCast(header.functionVariantInfoAddr) + slide
-        guard let basePointer = UnsafeRawPointer(bitPattern: address) else {
+        let address = header.functionVariantInfoAddr
+        guard let basePointer = pointer(forUnslidAddress: address) else {
             return nil
         }
         let layout: dyld_cache_function_variant_info = basePointer
@@ -454,7 +482,7 @@ extension DyldCacheLoaded {
                 .advanced(by: numericCast(mainCacheHeader.prewarmingDataOffset))
                 .assumingMemoryBound(to: dyld_prewarming_header.self)
                 .pointee,
-            offset: numericCast(mainCacheHeader.prewarmingDataOffset)
+            offset: mainCacheHeader.prewarmingDataOffset
         )
     }
 }

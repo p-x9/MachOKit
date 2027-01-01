@@ -13,7 +13,7 @@ public protocol PrebuiltLoaderProtocol: Sendable {
     /// Address where this loader is located.
     ///
     /// Slides after loading are not included.
-    var address: Int { get }
+    var address: UInt64 { get }
 
     /// magic of loader starts
     var magic: String? { get }

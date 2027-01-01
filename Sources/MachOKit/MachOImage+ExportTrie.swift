@@ -121,10 +121,10 @@ extension MachOImage.ExportTrie {
         info: dyld_info_command,
         ldVersion: Version?
     ) {
-        let fileSlide = Int(linkedit.vmaddr) - Int(text.vmaddr) - Int(linkedit.fileoff)
+        let fileSlide = MachOImage.linkEditFileSlide(text: text, linkedit: linkedit)
         let ptr = ptr
             .advanced(by: Int(info.export_off))
-            .advanced(by: Int(fileSlide))
+            .advanced(by: fileSlide)
             .assumingMemoryBound(to: UInt8.self)
 
         self.init(
@@ -140,10 +140,10 @@ extension MachOImage.ExportTrie {
         info: dyld_info_command,
         ldVersion: Version?
     ) {
-        let fileSlide = Int(linkedit.vmaddr) - Int(text.vmaddr) - Int(linkedit.fileoff)
+        let fileSlide = MachOImage.linkEditFileSlide(text: text, linkedit: linkedit)
         let ptr = ptr
             .advanced(by: Int(info.export_off))
-            .advanced(by: Int(fileSlide))
+            .advanced(by: fileSlide)
             .assumingMemoryBound(to: UInt8.self)
 
         self.init(
@@ -152,15 +152,19 @@ extension MachOImage.ExportTrie {
         )
     }
 
-    init(
+    init?(
         linkedit: SegmentCommand64,
         export: linkedit_data_command,
         vmaddrSlide: Int,
         ldVersion: Version?
     ) {
-
-        let linkeditStart = vmaddrSlide + Int(linkedit.layout.vmaddr - linkedit.layout.fileoff)
-        let ptr = UnsafeRawPointer(bitPattern: linkeditStart)! // swiftlint:disable:this force_unwrapping
+        guard let linkeditStartPtr = linkedit.startPtr(
+            vmaddrSlide: vmaddrSlide
+        ) else {
+            return nil
+        }
+        let ptr = linkeditStartPtr
+            .advanced(by: -numericCast(linkedit.fileoff))
             .advanced(by: Int(export.dataoff))
             .assumingMemoryBound(to: UInt8.self)
 
@@ -170,14 +174,19 @@ extension MachOImage.ExportTrie {
         )
     }
 
-    init(
+    init?(
         linkedit: SegmentCommand,
         export: linkedit_data_command,
         vmaddrSlide: Int,
         ldVersion: Version?
     ) {
-        let linkeditStart = vmaddrSlide + Int(linkedit.layout.vmaddr - linkedit.layout.fileoff)
-        let ptr = UnsafeRawPointer(bitPattern: linkeditStart)! // swiftlint:disable:this force_unwrapping
+        guard let linkeditStartPtr = linkedit.startPtr(
+            vmaddrSlide: vmaddrSlide
+        ) else {
+            return nil
+        }
+        let ptr = linkeditStartPtr
+            .advanced(by: -numericCast(linkedit.fileoff))
             .advanced(by: Int(export.dataoff))
             .assumingMemoryBound(to: UInt8.self)
 

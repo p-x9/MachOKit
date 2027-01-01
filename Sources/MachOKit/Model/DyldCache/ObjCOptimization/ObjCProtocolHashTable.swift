@@ -17,5 +17,5 @@ public struct ObjCProtocolHashTable: LayoutWrapper, ObjCObjectHashTableProtocol 
 
     public var layout: Layout
     /// offset from start address of main cache
-    public let offset: Int
+    public let offset: UInt64
 }

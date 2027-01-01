@@ -1,5 +1,5 @@
 {
-  "originHash" : "ea3714e2f7aae82d8216f01f280498fc1eeb97910e9f67ce6acbeec29fbb0769",
+  "originHash" : "2393972af2c48fd5a973c308f17649bd3776360593178197a509f55ab26bee1b",
   "pins" : [
     {
       "identity" : "objectarchivekit",
@@ -42,8 +42,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/p-x9/swift-fileio.git",
       "state" : {
-        "revision" : "13a83389fb4844f279b43012c4b8d7a3f95773bf",
-        "version" : "0.15.1"
+        "revision" : "02198978c92aad9339ae2258e5d419fe366c157b",
+        "version" : "0.16.1"
       }
     },
     {

@@ -22,19 +22,19 @@ public enum BindOperation: Sendable {
     /// BIND_OPCODE_SET_TYPE_IMM
     case set_type_imm(type: BindType)
     /// BIND_OPCODE_SET_ADDEND_SLEB
-    case set_addend_sleb(addend: Int)
+    case set_addend_sleb(addend: Int64)
     /// BIND_OPCODE_SET_SEGMENT_AND_OFFSET_ULEB
-    case set_segment_and_offset_uleb(segment: UInt, offset: UInt)
+    case set_segment_and_offset_uleb(segment: UInt, offset: UInt64)
     /// BIND_OPCODE_ADD_ADDR_ULEB
-    case add_addr_uleb(offset: UInt)
+    case add_addr_uleb(offset: UInt64)
     /// BIND_OPCODE_DO_BIND
     case do_bind
     /// BIND_OPCODE_DO_BIND_ADD_ADDR_ULEB
-    case do_bind_add_addr_uleb(offset: UInt)
+    case do_bind_add_addr_uleb(offset: UInt64)
     /// BIND_OPCODE_DO_BIND_ADD_ADDR_IMM_SCALED
-    case do_bind_add_addr_imm_scaled(scale: UInt)
+    case do_bind_add_addr_imm_scaled(scale: UInt64)
     /// BIND_OPCODE_DO_BIND_ULEB_TIMES_SKIPPING_ULEB
-    case do_bind_uleb_times_skipping_uleb(count: UInt, skip: UInt)
+    case do_bind_uleb_times_skipping_uleb(count: UInt64, skip: UInt64)
     /// BIND_OPCODE_THREADED
     case threaded(BindSubOperation)
 }
@@ -128,6 +128,25 @@ extension BindOperation {
     ) -> BindOperation? {
         guard nextOffset < bindSize else { return nil }
 
+        guard let operation = decode(
+            basePointer: basePointer,
+            bindSize: bindSize,
+            nextOffset: &nextOffset
+        ) else {
+            // Keep both iterators exhausted after any decoding failure.
+            nextOffset = bindSize
+            return nil
+        }
+        return operation
+    }
+}
+
+extension BindOperation {
+    private static func decode(
+        basePointer: UnsafePointer<UInt8>,
+        bindSize: Int,
+        nextOffset: inout Int
+    ) -> BindOperation? {
         let val = basePointer.advanced(by: nextOffset).pointee
         nextOffset += MemoryLayout<UInt8>.size
 
@@ -145,11 +164,10 @@ extension BindOperation {
             return .set_dylib_ordinal_imm(ordinal: Int(imm))
 
         case .set_dylib_ordinal_uleb:
-            let (value, ulebSize) = basePointer
-                .advanced(by: nextOffset)
-                .readULEB128()
-            nextOffset += ulebSize
-            return .set_dylib_ordinal_uleb(ordinal: Int(bitPattern: value))
+            guard let value = basePointer.readULEB128(at: &nextOffset, maxOffset: bindSize) else {
+                return nil
+            }
+            return .set_dylib_ordinal_uleb(ordinal: Int(truncatingIfNeeded: value))
 
         case .set_dylib_special_imm:
             let libraryOrdinal: Int32
@@ -159,15 +177,14 @@ extension BindOperation {
             }
 
             guard let special = BindSpecial(rawValue: libraryOrdinal) else {
-                fatalError("unknown bind special")
+                return nil
             }
             return .set_dylib_special_imm(special: special)
 
         case .set_symbol_trailing_flags_imm:
-            let (string, stringSize) = basePointer
-                .advanced(by: nextOffset)
-                .readString()
-            nextOffset += stringSize
+            guard let string = basePointer.readString(at: &nextOffset, maxOffset: bindSize) else {
+                return nil
+            }
             return .set_symbol_trailing_flags_imm(flags: UInt(imm), symbol: string)
 
         case .set_type_imm:
@@ -175,65 +192,58 @@ extension BindOperation {
             return .set_type_imm(type: type)
 
         case .set_addend_sleb:
-            let (value, slebSize) = basePointer
-                .advanced(by: nextOffset)
-                .readSLEB128()
-            nextOffset += slebSize
+            guard let value = basePointer.readSLEB128(at: &nextOffset, maxOffset: bindSize) else {
+                return nil
+            }
             return .set_addend_sleb(addend: value)
 
         case .set_segment_and_offset_uleb:
-            let (value, ulebSize) = basePointer
-                .advanced(by: nextOffset)
-                .readULEB128()
-            nextOffset += ulebSize
+            guard let value = basePointer.readULEB128(at: &nextOffset, maxOffset: bindSize) else {
+                return nil
+            }
             return .set_segment_and_offset_uleb(segment: UInt(imm), offset: value)
 
         case .add_addr_uleb:
-            let (value, ulebSize) = basePointer
-                .advanced(by: nextOffset)
-                .readULEB128()
-            nextOffset += ulebSize
+            guard let value = basePointer.readULEB128(at: &nextOffset, maxOffset: bindSize) else {
+                return nil
+            }
             return .add_addr_uleb(offset: value)
 
         case .do_bind:
             return .do_bind
 
         case .do_bind_add_addr_uleb:
-            let (value, ulebSize) = basePointer
-                .advanced(by: nextOffset)
-                .readULEB128()
-            nextOffset += ulebSize
+            guard let value = basePointer.readULEB128(at: &nextOffset, maxOffset: bindSize) else {
+                return nil
+            }
             return .do_bind_add_addr_uleb(offset: value)
 
         case .do_bind_add_addr_imm_scaled:
-            return .do_bind_add_addr_imm_scaled(scale: UInt(imm))
+            return .do_bind_add_addr_imm_scaled(scale: UInt64(imm))
 
         case .do_bind_uleb_times_skipping_uleb:
-            let (count, ulebSize) = basePointer
-                .advanced(by: nextOffset)
-                .readULEB128()
-            nextOffset += ulebSize
+            guard let count = basePointer.readULEB128(at: &nextOffset, maxOffset: bindSize) else {
+                return nil
+            }
 
-            let (skip, ulebSize2) = basePointer
-                .advanced(by: nextOffset)
-                .readULEB128()
-            nextOffset += ulebSize2
+            guard let skip = basePointer.readULEB128(at: &nextOffset, maxOffset: bindSize) else {
+                return nil
+            }
 
             return .do_bind_uleb_times_skipping_uleb(count: count, skip: skip)
 
         case .threaded:
             guard let subopcode = BindSubOpcode(rawValue: imm) else {
-                fatalError("unknown bind subopcode")
+                return nil
             }
             switch subopcode {
             case .threaded_apply:
                 return .threaded(.threaded_apply)
             case .threaded_set_bind_ordinal_table_size_uleb:
-                let (size, ulebOff) = basePointer
-                    .advanced(by: nextOffset)
-                    .readULEB128()
-                nextOffset += ulebOff
-                return .threaded(.threaded_set_bind_ordinal_table_size_uleb(size: Int(size)))
+                guard let size = basePointer.readULEB128(at: &nextOffset, maxOffset: bindSize) else {
+                    return nil
+                }
+                return .threaded(.threaded_set_bind_ordinal_table_size_uleb(size: Int(truncatingIfNeeded: size)))
             }
         }
     }

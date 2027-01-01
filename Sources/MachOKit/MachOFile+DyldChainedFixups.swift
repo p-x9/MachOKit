@@ -9,10 +9,8 @@
 import Foundation
 #if compiler(>=6.0) || (compiler(>=5.10) && hasFeature(AccessLevelOnImport))
 internal import FileIO
-internal import FileIOBinary
 #else
 @_implementationOnly import FileIO
-@_implementationOnly import FileIOBinary
 #endif
 import MachOKitC
 
@@ -26,144 +24,31 @@ extension MachOFile {
 }
 
 extension MachOFile.DyldChainedFixups: DyldChainedFixupsProtocol {
-    public var header: DyldChainedFixupsHeader? {
-        let ret = fileSlice.ptr
-            .assumingMemoryBound(to: DyldChainedFixupsHeader.self)
-            .pointee
-        return isSwapped ? ret.swapped : ret
+    private var payload: DyldChainedFixupsPayload {
+        .init(bytes: .init(start: fileSlice.ptr, count: fileSlice.size), isSwapped: isSwapped)
     }
 
-    public var startsInImage: DyldChainedStartsInImage? {
-        guard let header else { return nil }
-        let offset: Int = numericCast(header.starts_offset)
-        let ptr = fileSlice.ptr
-            .advanced(by: offset)
-        let layout = ptr
-            .assumingMemoryBound(to: DyldChainedStartsInImage.Layout.self)
-            .pointee
-        let ret: DyldChainedStartsInImage = .init(
-            layout: layout,
-            offset: offset
-        )
-        return isSwapped ? ret.swapped : ret
-    }
+    public var header: DyldChainedFixupsHeader? { payload.header }
+    public var startsInImage: DyldChainedStartsInImage? { payload.startsInImage }
+    public var imports: [DyldChainedImport] { payload.imports }
 
     public func startsInSegments(
         of startsInImage: DyldChainedStartsInImage?
     ) -> [DyldChainedStartsInSegment] {
-        guard let startsInImage else { return [] }
-        let offsets: [Int] = {
-            let ptr = fileSlice.ptr
-                .advanced(by: startsInImage.offset)
-                .advanced(by: DyldChainedStartsInImage.layoutOffset(of: \.seg_info_offset))
-            return UnsafeBufferPointer(
-                start: ptr.assumingMemoryBound(to: UInt32.self),
-                count: numericCast(startsInImage.seg_count)
-            )
-            .map { isSwapped ? $0.byteSwapped : $0 }
-            .map { numericCast($0) }
-        }()
-
-        let ptr = fileSlice.ptr
-            .advanced(by: startsInImage.offset)
-        return offsets.enumerated().map { index, offset in
-            // A segment with no fixups has `seg_info_offset` 0 (dyld skips
-            // it). Reading there would reinterpret the image-level header as
-            // this segment's starts, with a garbage `page_count`.
-            guard offset != 0 else {
-                return .init(
-                    layout: .init(),
-                    offset: startsInImage.offset,
-                    segmentIndex: index
-                )
-            }
-            let layout = ptr.advanced(by: offset)
-                .assumingMemoryBound(to: DyldChainedStartsInSegment.Layout.self)
-                .pointee
-            let offset: Int = startsInImage.offset + offset
-            let ret: DyldChainedStartsInSegment = .init(
-                layout: layout,
-                offset: offset,
-                segmentIndex: index
-            )
-            return isSwapped ? ret.swapped : ret
-        }
+        payload.startsInSegments(of: startsInImage)
     }
 
-    // xcrun dyld_info -fixup_chains "Path to Binary"
-    public func pages(
-        of startsInSegment: DyldChainedStartsInSegment?
-    ) -> [DyldChainedPage] {
-        guard let startsInSegment else { return [] }
-
-        let ptr = fileSlice.ptr
-            .advanced(by: startsInSegment.offset)
-            .advanced(by: startsInSegment.layoutOffset(of: \.page_start))
-            .assumingMemoryBound(to: UInt16.self)
-        return UnsafeBufferPointer(
-            start: ptr,
-            count: numericCast(
-                startsInSegment.page_count
-            )
-        )
-        .map {
-            isSwapped ? $0.byteSwapped : $0
-        }
-        .enumerated().map { .init(offset: $1, index: $0) }
-    }
-
-    public var imports: [DyldChainedImport] {
-        guard let header,
-              let  importsFormat = header.importsFormat else {
-            return []
-        }
-        let offset: Int = numericCast(header.imports_offset)
-        let ptr = fileSlice.ptr
-            .advanced(by: offset)
-        let count: Int = numericCast(header.imports_count)
-
-        switch importsFormat {
-        case .general:
-            return UnsafeBufferPointer(
-                start: ptr
-                    .assumingMemoryBound(to: DyldChainedImportGeneral.self),
-                count: count
-            )
-            .map { isSwapped ? $0.swapped : $0 }
-            .map { .general($0) }
-
-        case .addend:
-            return UnsafeBufferPointer(
-                start: ptr
-                    .assumingMemoryBound(to: DyldChainedImportAddend.self),
-                count: count
-            )
-            .map { isSwapped ? $0.swapped : $0 }
-            .map { .addend($0) }
-
-        case .addend64:
-            return UnsafeBufferPointer(
-                start: ptr
-                    .assumingMemoryBound(to: DyldChainedImportAddend64.self),
-                count: count
-            )
-            .map { isSwapped ? $0.swapped : $0 }
-            .map { .addend64($0) }
-        }
+    public func pages(of startsInSegment: DyldChainedStartsInSegment?) -> [DyldChainedPage] {
+        payload.pages(of: startsInSegment)
     }
 
     public func symbolName(for nameOffset: Int) -> String? {
-        guard let header else { return nil }
-        let ptr = fileSlice.ptr
-            .advanced(by: numericCast(header.symbols_offset))
-            .advanced(by: nameOffset)
-            .assumingMemoryBound(to: CChar.self)
-        return String(cString: ptr)
+        payload.symbolName(for: nameOffset)
     }
 }
 
 extension MachOFile.DyldChainedFixups {
-    // https://github.com/apple-oss-distributions/dyld/blob/d1a0f6869ece370913a3f749617e457f3b4cd7c4/common/MachOLoaded.cpp#L884
+    // https://github.com/apple-oss-distributions/dyld/blob/fd8d0c4d52320ebf64db34f3cb280310d905c5ae/common/MachOLayout.cpp#L709-L739
     // xcrun dyld_info -fixup_chain_details "Path to Binary"
     // xcrun dyld_info -fixups "Path to Binary"
     public func pointers(
@@ -171,38 +56,49 @@ extension MachOFile.DyldChainedFixups {
         in machO: MachOFile
     ) -> [DyldChainedFixupPointer] {
         let pages = pages(of: startsInSegment)
-        guard pages.count > 0, startsInSegment.page_size > 0 else { return [] }
-
-        let pagesFileSlice = try! machO.fileHandle.fileSlice(
-            offset: machO.headerStartOffset + numericCast(startsInSegment.segment_offset),
-            length: pages.count * numericCast(startsInSegment.page_size)
-        )
+        guard !pages.isEmpty,
+              let command = machO.segments.element(at: startsInSegment.segmentIndex),
+              let pagesFileSlice = pagesFileSlice(of: startsInSegment, command: command, in: machO) else {
+            return []
+        }
 
         var pointers: [DyldChainedFixupPointer] = []
-
-        for (index, page) in pages.enumerated() {
-            var offsetInPage = page.offset
-
-            if page.isNone { continue }
-            if page.isMulti {
-                var overflowIndex = Int(offsetInPage & ~UInt16(DYLD_CHAINED_PTR_START_MULTI))
-                var chainEnd = false
-                while !chainEnd {
-                    chainEnd = pages[overflowIndex].offset & UInt16(DYLD_CHAINED_PTR_START_LAST) != 0
-                    offsetInPage = pages[overflowIndex].offset & ~UInt16(DYLD_CHAINED_PTR_START_LAST)
-                    let pageContentStart: Int = index * numericCast(startsInSegment.page_size)
-                    let chainOffset = pageContentStart + numericCast(offsetInPage)
-                    walkChain(offset: chainOffset, pagesFileSlice: pagesFileSlice, of: startsInSegment, pointers: &pointers)
-                    overflowIndex += 1
-                }
-            } else {
-                let pageContentStart: Int = index * numericCast(startsInSegment.page_size)
-                let chainOffset = pageContentStart + numericCast(offsetInPage)
+        for page in pages {
+            for start in payload.chainStarts(for: page, in: startsInSegment) {
+                let chainOffset = page.index * Int(startsInSegment.page_size) + Int(start)
                 walkChain(offset: chainOffset, pagesFileSlice: pagesFileSlice, of: startsInSegment, pointers: &pointers)
             }
         }
 
         return pointers
+    }
+
+    private func pagesFileSlice(
+        of segment: DyldChainedStartsInSegment,
+        command: any SegmentCommandProtocol,
+        in machO: MachOFile
+    ) -> FileSlice? {
+        let pageBytes = UInt64(segment.page_count) * UInt64(segment.page_size)
+        guard Int(exactly: pageBytes) != nil, pageBytes > 0 else { return nil }
+
+        if machO.isLoadedFromDyldCache {
+            guard let vmRange = command.fileBackedVirtualMemoryRange, !vmRange.isEmpty else { return nil }
+            return try? machO.cache?.fileSlice(
+                atUnslidAddress: vmRange.lowerBound,
+                maximumLength: min(pageBytes, vmRange.upperBound - vmRange.lowerBound)
+            )
+        }
+
+        // The chain's segment_offset is a VM offset. Raw bytes start at LC_SEGMENT.fileoff.
+        guard let fileRange = command.fileRange, !fileRange.isEmpty,
+              let headerOffset = UInt64(exactly: machO.headerStartOffset) else { return nil }
+        let (offset, overflow) = headerOffset.addingReportingOverflow(fileRange.lowerBound)
+        let file = machO.fileHandle
+        guard !overflow, let offset = Int(exactly: offset), offset < file.size else {
+            return nil
+        }
+        let available = min(pageBytes, fileRange.upperBound - fileRange.lowerBound, UInt64(file.size - offset))
+        return try? file.fileSlice(offset: offset, length: Int(available))
     }
 
     private func walkChain(
@@ -214,13 +110,17 @@ extension MachOFile.DyldChainedFixups {
         guard let pointerFormat = startsInSegment.pointerFormat else {
             return
         }
+        let pageSize = Int(startsInSegment.page_size)
+        let pageStart = offset / pageSize * pageSize
+        let width = pointerFormat.is64Bit ? 8 : 4
         _ = DyldChainedFixupPointer.walkChain(
             startOffset: offset,
-            pointerOffsetBias: numericCast(startsInSegment.segment_offset),
+            pointerOffsetBias: startsInSegment.segment_offset,
             pointerFormat: pointerFormat,
             pointers: &pointers
         ) { offset in
-            _fixupInfo(
+            guard offset - pageStart <= pageSize - width else { return nil }
+            return _fixupInfo(
                 at: offset,
                 in: pagesFileSlice,
                 pointerFormat: pointerFormat
@@ -230,101 +130,237 @@ extension MachOFile.DyldChainedFixups {
 }
 
 extension MachOFile.DyldChainedFixups {
-    public func pointer(for offset: UInt64, in machO: MachOFile) -> DyldChainedFixupPointer? {
-        guard let startsInImage = startsInImage else { return nil }
+    /// A position at which to look up a fixup.
+    private enum FixupLocation {
+        /// File offset relative to the Mach-O header.
+        case fileOffset(UInt64)
+        /// Unslid VM address.
+        case unslidAddress(UInt64)
+
+        /// Offset of this location from the start of `segment`,
+        /// or `nil` if `segment` does not contain it.
+        func offset(in segment: some SegmentCommandProtocol) -> UInt64? {
+            switch self {
+            case let .fileOffset(fileOffset):
+                guard let range = segment.fileRange, range.contains(fileOffset) else { return nil }
+                return fileOffset - range.lowerBound
+            case let .unslidAddress(address):
+                guard let range = segment.fileBackedVirtualMemoryRange, range.contains(address) else { return nil }
+                return address - range.lowerBound
+            }
+        }
+    }
+
+    /// Finds the fixup at a VM offset relative to the image's preferred load address.
+    public func pointer(for vmOffset: UInt64, in machO: MachOFile) -> DyldChainedFixupPointer? {
+        pointer(for: vmOffset, in: machO, skippingZeroValue: false)
+    }
+
+    /// Finds the fixup at an unslid VM address.
+    public func pointer(forUnslidAddress address: UInt64, in machO: MachOFile) -> DyldChainedFixupPointer? {
+        pointer(forUnslidAddress: address, in: machO, skippingZeroValue: false)
+    }
+
+    /// Finds the fixup at a file offset relative to the Mach-O header.
+    /// For a cached image, the offset is relative to the start of its owning cache file.
+    public func pointer(forFileOffset fileOffset: UInt64, in machO: MachOFile) -> DyldChainedFixupPointer? {
+        pointer(forFileOffset: fileOffset, in: machO, skippingZeroValue: false)
+    }
+
+    private func pointer(
+        forUnslidAddress address: UInt64,
+        in machO: MachOFile,
+        skippingZeroValue: Bool
+    ) -> DyldChainedFixupPointer? {
+        guard let fixup = pointer(
+            at: .unslidAddress(address),
+            in: machO,
+            skippingZeroValue: skippingZeroValue
+        ) else { return nil }
+
+        if let baseAddress = machO.preferredLoadAddress {
+            guard address >= baseAddress, address - baseAddress == fixup.offset else { return nil }
+        }
+        return fixup
+    }
+
+    private func pointer(
+        for vmOffset: UInt64,
+        in machO: MachOFile,
+        skippingZeroValue: Bool
+    ) -> DyldChainedFixupPointer? {
         guard let startsInSegment = startsInSegments(of: startsInImage)
             .first(where: {
                 let segmentSize = UInt64($0.page_size) * UInt64($0.page_count)
-                return $0.segment_offset <= offset && offset - $0.segment_offset < segmentSize
-            }) else {
+                return $0.segment_offset <= vmOffset && vmOffset - $0.segment_offset < segmentSize
+            }), let command = machO.segments.element(at: startsInSegment.segmentIndex) else {
+            return nil
+        }
+        return pointer(
+            forSegmentOffset: vmOffset - startsInSegment.segment_offset,
+            in: startsInSegment,
+            command: command,
+            machO: machO,
+            skippingZeroValue: skippingZeroValue
+        )
+    }
+
+    func pointer(
+        forFileOffset fileOffset: UInt64,
+        in machO: MachOFile,
+        skippingZeroValue: Bool
+    ) -> DyldChainedFixupPointer? {
+        if machO.isLoadedFromDyldCache {
+            guard let cache = machO.cache,
+                  fileOffset < UInt64(cache.fileHandle.size),
+                  let address = cache.address(of: fileOffset) else {
+                return nil
+            }
+            return pointer(forUnslidAddress: address, in: machO, skippingZeroValue: skippingZeroValue)
+        }
+
+        return pointer(
+            at: .fileOffset(fileOffset),
+            in: machO,
+            skippingZeroValue: skippingZeroValue
+        )
+    }
+
+    private func pointer(
+        at location: FixupLocation,
+        in machO: MachOFile,
+        skippingZeroValue: Bool
+    ) -> DyldChainedFixupPointer? {
+        let starts = startsInSegments(of: startsInImage)
+        guard !starts.isEmpty else { return nil }
+        // Walk the segment commands directly instead of `machO.segments`,
+        // which boxes every segment into an existential.
+        let loadCommands = machO.loadCommands
+        if machO.is64Bit {
+            return pointer(
+                at: location,
+                in: loadCommands._uncheckedInfos(.segment64, as: SegmentCommand64.self),
+                starts: starts,
+                machO: machO,
+                skippingZeroValue: skippingZeroValue
+            )
+        }
+        return pointer(
+            at: location,
+            in: loadCommands._uncheckedInfos(.segment, as: SegmentCommand.self),
+            starts: starts,
+            machO: machO,
+            skippingZeroValue: skippingZeroValue
+        )
+    }
+
+    private func pointer<Segments: Sequence>(
+        at location: FixupLocation,
+        in segments: Segments,
+        starts: [DyldChainedStartsInSegment],
+        machO: MachOFile,
+        skippingZeroValue: Bool
+    ) -> DyldChainedFixupPointer? where Segments.Element: SegmentCommandProtocol {
+        for (index, command) in segments.enumerated() {
+            guard let offset = location.offset(in: command),
+                  let segment = starts.first(where: { $0.segmentIndex == index && $0.page_count > 0 }) else {
+                continue
+            }
+            return pointer(
+                forSegmentOffset: offset,
+                in: segment,
+                command: command,
+                machO: machO,
+                skippingZeroValue: skippingZeroValue
+            )
+        }
+        return nil
+    }
+
+    private func pointer(
+        forSegmentOffset offset: UInt64,
+        in startsInSegment: DyldChainedStartsInSegment,
+        command: any SegmentCommandProtocol,
+        machO: MachOFile,
+        skippingZeroValue: Bool
+    ) -> DyldChainedFixupPointer? {
+        let pageSize = Int(startsInSegment.page_size)
+        guard pageSize > 0, let targetSegmentOffset = Int(exactly: offset) else {
+            return nil
+        }
+        let pageIndex = targetSegmentOffset / pageSize
+        guard let page = payload.page(at: pageIndex, of: startsInSegment),
+              !page.isNone,
+              let pagesFileSlice = pagesFileSlice(of: startsInSegment, command: command, in: machO) else {
             return nil
         }
 
-        let pages = pages(of: startsInSegment)
-        let pageSize: Int = numericCast(startsInSegment.page_size)
-        let pageIndex: Int = numericCast(
-            (offset - startsInSegment.segment_offset) / UInt64(pageSize)
-        )
-        let page = pages[pageIndex]
-        guard !page.isNone else { return nil }
-
-        let pagesFileSlice = try! machO.fileHandle.fileSlice(
-            offset: machO.headerStartOffset + numericCast(startsInSegment.segment_offset),
-            length: pages.count * pageSize
-        )
-
-        let pageContentStart = pageIndex * pageSize
-        var offsetInPage = page.offset
-        if page.isMulti {
-            var overflowIndex = Int(offsetInPage & ~UInt16(DYLD_CHAINED_PTR_START_MULTI))
-            var chainEnd = false
-            while !chainEnd {
-                chainEnd = pages[overflowIndex].offset & UInt16(DYLD_CHAINED_PTR_START_LAST) != 0
-                offsetInPage = pages[overflowIndex].offset & ~UInt16(DYLD_CHAINED_PTR_START_LAST)
-                let chainOffset = pageContentStart + numericCast(offsetInPage)
-
-                if let pointer = walkChainAndFindPointer(
-                    for: offset,
-                    chainOffset: chainOffset,
-                    pagesFileSlice: pagesFileSlice,
-                    of: startsInSegment
-                ) {
-                    return pointer
-                }
-
-                overflowIndex += 1
-            }
-        } else {
-            let chainOffset = pageContentStart + numericCast(offsetInPage)
-            return walkChainAndFindPointer(
-                for: offset,
+        for start in payload.chainStarts(for: page, in: startsInSegment) {
+            let chainOffset = pageIndex * pageSize + Int(start)
+            if let pointer = walkChainAndFindPointer(
+                for: targetSegmentOffset,
                 chainOffset: chainOffset,
                 pagesFileSlice: pagesFileSlice,
-                of: startsInSegment
-            )
+                of: startsInSegment,
+                skippingZeroValue: skippingZeroValue
+            ) {
+                return pointer
+            }
         }
 
         return nil
     }
+
     private func walkChainAndFindPointer(
-        for targetOffset: UInt64,
+        for targetSegmentOffset: Int,
         chainOffset: Int,
         pagesFileSlice: FileSlice,
-        of startsInSegment: DyldChainedStartsInSegment
+        of startsInSegment: DyldChainedStartsInSegment,
+        skippingZeroValue: Bool
     ) -> DyldChainedFixupPointer? {
         guard let pointerFormat = startsInSegment.pointerFormat else {
             return nil
         }
         var chainOffset = chainOffset
 
+        let pageSize = Int(startsInSegment.page_size)
+        let pageStart = chainOffset / pageSize * pageSize
+        let width = pointerFormat.is64Bit ? 8 : 4
         let stride = pointerFormat.stride
-        var stop = false
-        var chainEnd = false
+        while chainOffset <= targetSegmentOffset {
+            guard chainOffset - pageStart <= pageSize - width else { return nil }
 
-        while !stop && !chainEnd {
-            guard let fixupInfo = _fixupInfo(
-                at: chainOffset,
-                in: pagesFileSlice,
-                pointerFormat: pointerFormat
-            ) else {
-                stop = true
-                continue
-            }
-
-            let pointerOffset = numericCast(startsInSegment.segment_offset) + chainOffset
-
-            if pointerOffset == targetOffset {
+            if chainOffset == targetSegmentOffset {
+                guard let fixupInfo = _fixupInfo(
+                    at: chainOffset,
+                    in: pagesFileSlice,
+                    pointerFormat: pointerFormat,
+                    skippingZeroValue: skippingZeroValue
+                ) else {
+                    return nil
+                }
+                let (pointerOffset, overflow) = startsInSegment.segment_offset
+                    .addingReportingOverflow(UInt64(chainOffset))
+                guard !overflow else { return nil }
                 return DyldChainedFixupPointer(
                     offset: pointerOffset,
                     fixupInfo: fixupInfo
                 )
             }
 
-            if fixupInfo.next == 0 {
-                chainEnd = true
+            // Pointers before the target only need `next` to move along the chain.
+            let rawValue: UInt64
+            if width == 8 {
+                guard let value = try? pagesFileSlice.read(offset: chainOffset, as: UInt64.self) else { return nil }
+                rawValue = value
             } else {
-                chainOffset += stride * fixupInfo.next
+                guard let value = try? pagesFileSlice.read(offset: chainOffset, as: UInt32.self) else { return nil }
+                rawValue = UInt64(value)
             }
+            let next = DyldChainedFixupPointerInfo.next(ofRawValue: rawValue, pointerFormat: pointerFormat)
+            let (nextOffset, overflow) = chainOffset.addingReportingOverflow(next * stride)
+            guard !overflow, nextOffset > chainOffset else { return nil }
+            chainOffset = nextOffset
         }
 
         return nil
@@ -336,24 +372,18 @@ extension MachOFile.DyldChainedFixups {
     private func _fixupInfo(
         at offset: Int,
         in pagesFileSlice: FileSlice,
-        pointerFormat: DyldChainedFixupPointerFormat
+        pointerFormat: DyldChainedFixupPointerFormat,
+        skippingZeroValue: Bool = false
     ) -> DyldChainedFixupPointerInfo? {
         if pointerFormat.is64Bit {
-//            faster than below code
-//            let rawValue = data.advanced(by: offset).withUnsafeBytes {
-//                $0.load(as: UInt64.self)
-//            }
-            guard let rawValue: UInt64 = try? pagesFileSlice.read(
-                offset: offset,
-                as: UInt64.self
-            ) else {
+            guard let rawValue = try? pagesFileSlice.read(offset: offset, as: UInt64.self),
+                  !skippingZeroValue || rawValue != 0 else {
                 return nil
             }
             return .init(rawValue: rawValue, pointerFormat: pointerFormat)
         } else {
-            guard let rawValue: UInt32 = try? pagesFileSlice.read(
-                offset: offset
-            ) else {
+            guard let rawValue = try? pagesFileSlice.read(offset: offset, as: UInt32.self),
+                  !skippingZeroValue || rawValue != 0 else {
                 return nil
             }
             return .init(rawValue: rawValue, pointerFormat: pointerFormat)

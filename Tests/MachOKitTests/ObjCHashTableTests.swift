@@ -32,7 +32,7 @@ final class ObjCHashTableTests: XCTestCase {
             let entry = try XCTUnwrap(table.selector(named: name, in: cache), name)
             XCTAssertEqual(entry.name, name)
             XCTAssertEqual(
-                cache.ptr.advanced(by: entry.offset),
+                cache.ptr.advanced(by: numericCast(entry.offset)),
                 unsafeBitCast(NSSelectorFromString(name), to: UnsafeRawPointer.self),
                 name
             )
@@ -63,7 +63,7 @@ final class ObjCHashTableTests: XCTestCase {
             let object = try XCTUnwrap(entry.objects.first, name)
 
             // The value points to the class object itself.
-            let classPointer = cache.ptr.advanced(by: object.offset)
+            let classPointer = cache.ptr.advanced(by: numericCast(object.offset))
             XCTAssertEqual(symbolName(at: classPointer), "OBJC_CLASS_$_\(name)")
 
             // dylibObjCIndex is the index of header infos.
@@ -92,7 +92,7 @@ final class ObjCHashTableTests: XCTestCase {
         let runtimeProtocol = try XCTUnwrap(objc_getProtocol("NSObject"))
         XCTAssertTrue(
             entry.objects.allSatisfy {
-                cache.ptr.advanced(by: $0.offset) == unsafeBitCast(runtimeProtocol, to: UnsafeRawPointer.self)
+                cache.ptr.advanced(by: numericCast($0.offset)) == unsafeBitCast(runtimeProtocol, to: UnsafeRawPointer.self)
             }
         )
 

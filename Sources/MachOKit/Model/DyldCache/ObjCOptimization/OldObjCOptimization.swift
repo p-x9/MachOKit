@@ -18,7 +18,7 @@ public enum OldObjCOptimization: Sendable {
 }
 
 extension OldObjCOptimization {
-    public var offset: Int {
+    public var offset: UInt64 {
         switch self {
         case .v12(let optimization): optimization.offset
         case .v13(let optimization): optimization.offset
@@ -268,19 +268,22 @@ extension OldObjCOptimization {
         from address: UInt64,
         in machO: MachOFile
     ) -> Self? {
-        let fileOffset = if let cache = machO.cache {
+        let cache = machO.cache
+        let fileOffset = if let cache {
             cache.fileOffset(of: address)
         } else {
             machO.fileOffset(of: address)
         }
 
-        let offset = if let cache = machO.cache {
-            address - cache.mainCacheHeader.sharedRegionStart
+        guard let fileOffset else { return nil }
+        let offset: UInt64
+        if let cache {
+            guard let baseAddress = cache.mainCacheUnslidLoadAddress,
+                  address >= baseAddress else { return nil }
+            offset = address - baseAddress
         } else {
-            machO.fileOffset(of: address)
+            offset = fileOffset
         }
-
-        guard let fileOffset, let offset else { return nil }
 
         let version: UInt32 = machO.fileHandle.read(
             offset: fileOffset + numericCast(machO.headerStartOffset)
@@ -292,7 +295,7 @@ extension OldObjCOptimization {
                     layout: machO.fileHandle.read(
                         offset: fileOffset + numericCast(machO.headerStartOffset)
                     ),
-                    offset: numericCast(offset)
+                    offset: offset
                 )
             )
         case 13:
@@ -301,7 +304,7 @@ extension OldObjCOptimization {
                     layout: machO.fileHandle.read(
                         offset: fileOffset + numericCast(machO.headerStartOffset)
                     ),
-                    offset: numericCast(offset)
+                    offset: offset
                 )
             )
         case 15:
@@ -310,7 +313,7 @@ extension OldObjCOptimization {
                     layout: machO.fileHandle.read(
                         offset: fileOffset + numericCast(machO.headerStartOffset)
                     ),
-                    offset: numericCast(offset)
+                    offset: offset
                 )
             )
         case 16:
@@ -319,7 +322,7 @@ extension OldObjCOptimization {
                     layout: machO.fileHandle.read(
                         offset: fileOffset + numericCast(machO.headerStartOffset)
                     ),
-                    offset: numericCast(offset)
+                    offset: offset
                 )
             )
         default:
@@ -329,7 +332,7 @@ extension OldObjCOptimization {
 
     internal static func load(
         from ptr: UnsafeRawPointer,
-        offset: Int
+        offset: UInt64
     ) -> Self? {
         let version: UInt32 = ptr.autoBoundPointee()
         switch version {
@@ -337,28 +340,28 @@ extension OldObjCOptimization {
             return .v12(
                 .init(
                     layout: ptr.autoBoundPointee(),
-                    offset: numericCast(offset)
+                    offset: offset
                 )
             )
         case 13:
             return .v13(
                 .init(
                     layout: ptr.autoBoundPointee(),
-                    offset: numericCast(offset)
+                    offset: offset
                 )
             )
         case 15:
             return .v15(
                 .init(
                     layout: ptr.autoBoundPointee(),
-                    offset: numericCast(offset)
+                    offset: offset
                 )
             )
         case 16:
             return .v16(
                 .init(
                     layout: ptr.autoBoundPointee(),
-                    offset: numericCast(offset)
+                    offset: offset
                 )
             )
         default:
@@ -374,7 +377,7 @@ public struct OldObjCOptimization16: LayoutWrapper, Sendable {
 
     public var layout: Layout
     /// offset from start address of main cache
-    public let offset: Int
+    public let offset: UInt64
 }
 
 public struct OldObjCOptimization15: LayoutWrapper, Sendable {
@@ -382,7 +385,7 @@ public struct OldObjCOptimization15: LayoutWrapper, Sendable {
 
     public var layout: Layout
     /// offset from start address of main cache
-    public let offset: Int
+    public let offset: UInt64
 }
 
 public struct OldObjCOptimization13: LayoutWrapper, Sendable {
@@ -390,7 +393,7 @@ public struct OldObjCOptimization13: LayoutWrapper, Sendable {
 
     public var layout: Layout
     /// offset from start address of main cache
-    public let offset: Int
+    public let offset: UInt64
 }
 
 public struct OldObjCOptimization12: LayoutWrapper, Sendable {
@@ -398,7 +401,7 @@ public struct OldObjCOptimization12: LayoutWrapper, Sendable {
 
     public var layout: Layout
     /// offset from start address of main cache
-    public let offset: Int
+    public let offset: UInt64
 }
 
 // MARK: - Extension of version specific layout
@@ -427,7 +430,7 @@ extension OldObjCOptimization16 {
         in cache: DyldCacheLoaded
     ) -> UnsafeRawPointer {
         cache.ptr
-            .advanced(by: offset)
+            .advanced(by: numericCast(offset))
             .advanced(
                 by: numericCast(layout.relativeMethodSelectorBaseAddressOffset)
             )
@@ -880,8 +883,8 @@ extension OldObjCOptimization16 {
     /// Offsets in `objc_opt_t` are relative to `objc_opt_t` itself.
     /// - Parameter fieldOffset: offset from start of `objc_opt_t`
     /// - Returns: offset from start address of main cache
-    private func _hashTableOffset(_ fieldOffset: Int32) -> Int? {
+    private func _hashTableOffset(_ fieldOffset: Int32) -> UInt64? {
         guard fieldOffset != 0 else { return nil }
-        return offset + numericCast(fieldOffset)
+        return offset.adding(signed: numericCast(fieldOffset))
     }
 }

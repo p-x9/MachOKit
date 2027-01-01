@@ -19,7 +19,9 @@ public class MachOFile: MachORepresentable {
     typealias File = MemoryMappedFile
 
     /// URL of the file actually loaded
-    public let url: URL
+    ///
+    /// `nil` if this Mach-O file was not loaded from a file on disk.
+    public let url: URL?
 
     private let _imagePath: String?
 
@@ -29,6 +31,8 @@ public class MachOFile: MachORepresentable {
     // Retain the cache to which `self` belongs
     private var _fullCache: FullDyldCache?
     private var _cache: DyldCache?
+
+    private var _loadCommands: LoadCommands?
 
     /// A Boolean value that indicates whether the byte is swapped or not.
     ///
@@ -54,16 +58,19 @@ public class MachOFile: MachORepresentable {
     }
 
     public var loadCommands: LoadCommands {
+        if let _loadCommands { return _loadCommands }
         let data = try! fileHandle.readData(
             offset: cmdsStartOffset,
             length: numericCast(header.sizeofcmds)
         )
 
-        return .init(
+        let loadCommands = LoadCommands(
             data: data,
             numberOfCommands: numericCast(header.ncmds),
             isSwapped: isSwapped
         )
+        _loadCommands = loadCommands
+        return loadCommands
     }
 
     public convenience init(
@@ -73,6 +80,29 @@ public class MachOFile: MachORepresentable {
         try self.init(
             url: url,
             imagePath: nil,
+            headerStartOffset: headerStartOffset,
+            headerStartOffsetInCache: 0
+        )
+    }
+
+    /// Creates a Mach-O file from a copy of `data` held in memory.
+    ///
+    /// ``url`` is `nil`. For a fat binary, pass the offset of the architecture
+    /// to load as `headerStartOffset`.
+    ///
+    /// - Parameter imagePath: A logical path for the image, such as the path of
+    ///   an entry inside an archive. If omitted, ``imagePath`` is the
+    ///   `LC_ID_DYLIB` or `LC_ID_DYLINKER` name when present, and an empty
+    ///   string otherwise.
+    public convenience init(
+        data: Data,
+        imagePath: String? = nil,
+        headerStartOffset: Int = 0
+    ) throws {
+        try self.init(
+            url: nil,
+            imagePath: imagePath,
+            fileHandle: File(data: data),
             headerStartOffset: headerStartOffset,
             headerStartOffsetInCache: 0
         )
@@ -128,7 +158,7 @@ public class MachOFile: MachORepresentable {
     }
 
     private init(
-        url: URL,
+        url: URL?,
         imagePath: String?,
         fileHandle: File,
         headerStartOffset: Int,
@@ -146,8 +176,9 @@ public class MachOFile: MachORepresentable {
         self.headerStartOffset = headerStartOffset
         self.headerStartOffsetInCache = headerStartOffsetInCache
 
-        var header: MachHeader = fileHandle.read(
-            offset: UInt64(headerStartOffset + headerStartOffsetInCache)
+        var header = try fileHandle.read(
+            offset: headerStartOffset + headerStartOffsetInCache,
+            as: MachHeader.self
         )
 
         guard let magic = header.magic else {
@@ -161,6 +192,12 @@ public class MachOFile: MachORepresentable {
 
         self.isSwapped = isSwapped
         self.header = header
+
+        // `loadCommands` reads this range without throwing
+        _ = try fileHandle.fileSlice(
+            offset: cmdsStartOffset,
+            length: numericCast(header.sizeofcmds)
+        )
     }
 }
 
@@ -169,6 +206,7 @@ extension MachOFile {
     ///
     /// - For executable binaries, this usually matches the file's ``url`` path.
     /// - For dynamic libraries, this may return the `LC_ID_DYLIB` or `LC_ID_DYLINKER` path embedded in the load commands.
+    /// - If there is neither an embedded path nor a ``url``, this is an empty string.
     ///
     /// This property provides the logical path used by the system to identify the Mach-O image,
     /// which can differ from the actual file system location if the file is part of a dyld shared cache.
@@ -180,7 +218,7 @@ extension MachOFile {
         if let idDylinker = loadCommands.info(of: LoadCommand.idDylinker) {
             return idDylinker.name(in: self)
         }
-        return url.path
+        return url?.path ?? ""
     }
 }
 
@@ -234,6 +272,36 @@ extension MachOFile {
             }
         }
         return dependencies
+    }
+}
+
+extension MachOFile {
+    public var segments: [any SegmentCommandProtocol] {
+        if is64Bit {
+            return Array(loadCommands._uncheckedInfos(.segment64, as: SegmentCommand64.self))
+        }
+        return Array(loadCommands._uncheckedInfos(.segment, as: SegmentCommand.self))
+    }
+
+    public var segments64: AnySequence<SegmentCommand64> {
+        AnySequence(loadCommands._uncheckedInfos(.segment64, as: SegmentCommand64.self))
+    }
+
+    public var segments32: AnySequence<SegmentCommand> {
+        AnySequence(loadCommands._uncheckedInfos(.segment, as: SegmentCommand.self))
+    }
+
+    public var preferredLoadAddress: UInt64? {
+        let loadCommands = self.loadCommands
+        if let text = loadCommands._uncheckedInfos(.segment64, as: SegmentCommand64.self)
+            .first(where: { $0.segname == SEG_TEXT }) {
+            return text.vmaddr
+        }
+        if let text = loadCommands._uncheckedInfos(.segment, as: SegmentCommand.self)
+            .first(where: { $0.segname == SEG_TEXT }) {
+            return numericCast(text.vmaddr)
+        }
+        return nil
     }
 }
 
@@ -564,24 +632,36 @@ extension MachOFile {
 
 extension MachOFile {
     public var externalRelocations: DataSequence<Relocation>? {
-        guard let dysymtab = loadCommands.dysymtab else {
-            return nil
+        guard let dysymtab = loadCommands.dysymtab else { return nil }
+        return relocations(offset: dysymtab.extreloff, count: dysymtab.nextrel)
+    }
+
+    public var localRelocations: DataSequence<Relocation>? {
+        guard let dysymtab = loadCommands.dysymtab else { return nil }
+        return relocations(offset: dysymtab.locreloff, count: dysymtab.nlocrel)
+    }
+
+    private func relocations(offset: UInt32, count: UInt32) -> DataSequence<Relocation>? {
+        // An empty table may have offset zero, outside __LINKEDIT.
+        if count == 0 {
+            return .init(data: Data(), numberOfElements: 0)
         }
 
-        let offset: UInt64 = numericCast(dysymtab.extreloff)
-        let numberOfElements: Int = numericCast(dysymtab.nextrel)
-
-        guard var data = _readLinkEditData(
-            offset: numericCast(offset),
-            length: MemoryLayout<UInt64>.size * numberOfElements
-        ) else { return nil }
+        guard let offset = Int(exactly: offset),
+              let numberOfElements = Int(exactly: count) else { return nil }
+        let (length, overflow) = numberOfElements.multipliedReportingOverflow(
+            by: MemoryLayout<Relocation>.stride
+        )
+        guard !overflow,
+              var data = _readLinkEditData(offset: offset, length: length),
+              data.count == length else { return nil }
 
         if isSwapped {
             data.withUnsafeMutableBytes {
                 guard let baseAddress = $0.baseAddress else { return }
                 let ptr = baseAddress
                     .assumingMemoryBound(to: relocation_info.self)
-                swap_relocation_info(ptr, dysymtab.nextrel, NXHostByteOrder())
+                swap_relocation_info(ptr, count, NXHostByteOrder())
             }
         }
 
@@ -644,15 +724,18 @@ extension MachOFile {
     /// This property attempts to lazily load the dyld cache based on the file URL.
     /// - If `_cache` has already been set, that value is returned.
     /// - If `_fullCache` has already been set, the corresponding subcache for this file URL is returned.
-    /// - Otherwise, this attempts to initialize a new `DyldCache` using the file URL.
+    /// - Otherwise, this attempts to initialize a new `DyldCache` if this Mach-O was loaded
+    ///   from a dyld shared cache and has a file URL.
     ///
     /// This is mainly used when the Mach-O file originates from a dyld shared cache and requires
     /// access to symbols, sections, or other data spread across subcaches.
     public var cache: DyldCache? {
         if let _cache { return _cache }
+        guard let url else { return nil }
         if let _fullCache {
             return _fullCache.cache(for: url)
         }
+        guard isLoadedFromDyldCache else { return nil }
         _cache = try? .init(url: url)
         return _cache
     }
@@ -662,7 +745,8 @@ extension MachOFile {
     /// This property attempts to lazily load the corresponding full dyld cache based on the file URL.
     /// - If `_fullCache` has already been set, that value is returned.
     /// - If `_cache` exists and its `_fullCache` is available, that is returned.
-    /// - Otherwise, this tries to load a `FullDyldCache` from a path obtained by removing the last two path extensions of `url`.
+    /// - Otherwise, this tries to load a `FullDyldCache` from a path obtained by removing the last two path extensions of `url`
+    ///   (`nil` if there is no file URL).
     ///
     /// This is primarily used when the Mach-O file originates from a dyld shared cache and data in other
     /// subcache files needs to be accessed.
@@ -672,6 +756,7 @@ extension MachOFile {
            let _fullCache = _cache._fullCache {
             return _fullCache
         }
+        guard let url else { return nil }
         _fullCache = try? .init(
             url: url
                 .deletingPathExtension()
@@ -691,7 +776,7 @@ extension MachOFile {
     @_spi(Support)
     public var _cachedCache: DyldCache? {
         if let _cache { return _cache }
-        if let _fullCache {
+        if let _fullCache, let url {
             return _fullCache.cache(for: url)
         }
         return nil
@@ -703,6 +788,21 @@ extension MachOFile {
     @_spi(Support)
     public var _cachedFullCache: FullDyldCache? {
         _fullCache ?? _cache?._fullCache
+    }
+}
+
+extension MachOFile {
+    /// A copy of the whole backing buffer of a file created from `Data`,
+    /// or `nil` for a file opened by URL.
+    ///
+    /// For a fat binary this is the entire buffer, so ``headerStartOffset`` still applies.
+    @_spi(Support)
+    public var backingData: Data? {
+        guard url == nil else { return nil }
+        return try? fileHandle.readData(
+            offset: 0,
+            length: fileHandle.size
+        )
     }
 }
 
@@ -769,10 +869,9 @@ extension MachOFile {
             return try? fileHandle.fileSlice(offset: fileOffset, length: length)
         }
 
-        let text: (any SegmentCommandProtocol)? = loadCommands.text64 ?? loadCommands.text
         let linkedit: (any SegmentCommandProtocol)? = loadCommands.linkedit64 ?? loadCommands.linkedit
 
-        guard let text, let linkedit,
+        guard let linkedit,
               let fileRange = linkedit.fileRange else {
             return nil
         }
@@ -784,39 +883,91 @@ extension MachOFile {
             return nil
         }
 
-        let maxFileOffsetToCheck = text.fileOffset + linkedit.virtualMemoryAddress - text.virtualMemoryAddress
-        let isWithinFileRange: Bool = fileHandle.size >= maxFileOffsetToCheck
+        if isLoadedFromDyldCache {
+            return _fileSliceForCacheLinkEditData(
+                offset: offset,
+                length: length,
+                linkedit: linkedit
+            )
+        }
 
-        // 1) text.vmaddr < linkedit.vmaddr
-        // 2) fileoff_diff <= vmaddr_diff
-        // 3) If both exist in the same file
-        //    text.fileoff < linkedit.fileoff <= text.fileoff + vmaddr_diff
-        // 4) if fileHandle.size < text.fileoff + vmaddr_diff
-        //    both exist in the same file
+        return try? fileHandle.fileSlice(
+            offset: headerStartOffset + offset,
+            length: length
+        )
+    }
 
-        // The linkeditdata in iOS is stored together in a separate, independent cache.
-        // (.0x.linkeditdata)
-        if isLoadedFromDyldCache && !isWithinFileRange {
-            let offset = offset - numericCast(linkedit.fileOffset)
-            guard let fullCache = self.fullCache,
-                  let fileOffset = fullCache.fileOffset(
-                    of: numericCast(linkedit.virtualMemoryAddress + offset)
-                  ),
-                  let segment = fullCache.fileSegment(
-                    forFileOffset: fileOffset
-                  ) else {
+    /// Returns a file slice for link-edit data of an image in a dyld cache.
+    ///
+    /// A cache image's `__LINKEDIT` may be in the subcache file that holds
+    /// its header or in another one, such as `.dyldlinkedit`. Its `fileoff`
+    /// and the link-edit offsets are offsets in the file that holds
+    /// `__LINKEDIT`, which the load commands do not name.
+    ///
+    /// Like dyld's [`MachOLoaded::getLinkEditContent`](https://github.com/apple-oss-distributions/dyld/blob/fd8d0c4d52320ebf64db34f3cb280310d905c5ae/common/MachOLoaded.cpp#L416-L421),
+    /// this resolves the data by VM address instead:
+    /// `linkedit.vmaddr + (offset - linkedit.fileoff)`.
+    /// Only distances cross between the two kinds of offset:
+    /// - `offset - linkedit.fileoff` is a distance within `__LINKEDIT`.
+    ///   It is the same in the file and in VM because the caller has checked
+    ///   that the range lies within `filesize`.
+    /// - A mapping translates VM addresses to file offsets linearly, so the
+    ///   distance from the mapping start is the same in both, as long as the
+    ///   range stays within one mapping.
+    ///
+    /// The subcache that holds the header is checked first, so a cache
+    /// whose subcaches each hold their own `__LINKEDIT` needs no
+    /// `FullDyldCache`.
+    ///
+    /// - Parameters:
+    ///   - offset: The link-edit offset from the load command. It must lie
+    ///     within `linkedit`'s file range.
+    ///   - length: The number of bytes to read.
+    ///   - linkedit: The image's `__LINKEDIT` segment.
+    /// - Returns: A slice of the requested range, or `nil` if it cannot be resolved.
+    ///   An empty range that starts at the end of a mapping is not contained in
+    ///   any mapping, so it also returns `nil`.
+    private func _fileSliceForCacheLinkEditData(
+        offset: Int,
+        length: Int,
+        linkedit: any SegmentCommandProtocol
+    ) -> File.FileSlice? {
+        guard let offsetInLinkedit = UInt64(exactly: offset - linkedit.fileOffset),
+              let length64 = UInt64(exactly: length),
+              let address = linkedit.unslidAddress(atOffset: offsetInLinkedit) else {
+            return nil
+        }
+        let (endAddress, endOverflow) = address.addingReportingOverflow(length64)
+        guard !endOverflow else { return nil }
+        let range = address..<endAddress
+
+        // The subcache file that holds the header
+        if let cache,
+           let mapping = cache.mappingInfo(for: range) {
+            guard let fileOffset = Int(
+                exactly: mapping.fileOffset + (address - mapping.address)
+            ) else {
                 return nil
             }
-            return try? segment._file.fileSlice(
-                offset: numericCast(fileOffset) - segment.offset,
-                length: length
-            )
-        } else {
             return try? fileHandle.fileSlice(
-                offset: headerStartOffset + offset,
+                offset: headerStartOffset + fileOffset,
                 length: length
             )
         }
+
+        // Another subcache file, such as `.dyldlinkedit`
+        guard let fullCache,
+              let mapping = fullCache.mappingInfo(for: range) else {
+            return nil
+        }
+        let fileOffset = mapping.fileOffset + (address - mapping.address)
+        guard let segment = fullCache.fileSegment(forFileOffset: fileOffset) else {
+            return nil
+        }
+        return try? segment._file.fileSlice(
+            offset: numericCast(fileOffset) - segment.offset,
+            length: length
+        )
     }
 
     /// Reads link-edit data from its file offset.
@@ -853,77 +1004,54 @@ extension MachOFile {
 
 extension MachOFile {
     // https://github.com/apple-oss-distributions/dyld/blob/d552c40cd1de105f0ec95008e0e0c0972de43456/common/MetadataVisitor.cpp#L262
-    public func resolveRebase(at offset: UInt64) -> UInt64? {
+    /// Resolves a chained rebase at a file offset relative to the Mach-O header.
+    /// Returns the target's VM offset. For images in a dyld cache, the offset is
+    /// relative to the start of the file represented by ``cache``, and the result
+    /// is the target's unslid VM address.
+    public func resolveRebase(at fileOffset: UInt64) -> UInt64? {
         if isLoadedFromDyldCache,
            let cache = self.cache {
-            return cache.resolveRebase(at: offset)
+            return cache.resolveRebase(at: fileOffset)
         }
 
         guard let chainedFixup = dyldChainedFixups,
-              let pointer = chainedFixup.pointer(for: offset, in: self) else {
+              let pointer = chainedFixup.pointer(forFileOffset: fileOffset, in: self) else {
             return nil
         }
 
-        guard pointer.fixupInfo.rebase != nil,
-              let offset = pointer.rebaseTargetRuntimeOffset(for: self) else {
-            return nil
-        }
-        return offset
+        return pointer.rebaseTargetRuntimeOffset(for: self)
     }
 
-    public func resolveOptionalRebase(at offset: UInt64) -> UInt64? {
+    /// Resolves a rebase using the same offsets as ``resolveRebase(at:)``.
+    /// A zero-valued pointer slot returns `nil`.
+    public func resolveOptionalRebase(at fileOffset: UInt64) -> UInt64? {
         if isLoadedFromDyldCache,
            let cache = self.cache {
-            return cache.resolveOptionalRebase(at: offset)
+            return cache.resolveOptionalRebase(at: fileOffset)
         }
 
         guard let chainedFixup = dyldChainedFixups,
-              let pointer = chainedFixup.pointer(for: offset, in: self) else {
+              let pointer = chainedFixup.pointer(forFileOffset: fileOffset, in: self, skippingZeroValue: true) else {
             return nil
         }
-
-        guard pointer.fixupInfo.rebase != nil,
-              let offset = pointer.rebaseTargetRuntimeOffset(for: self) else {
-            return nil
-        }
-        if is64Bit {
-            let value: UInt64 = try! fileHandle.read(
-                offset: numericCast(headerStartOffset + pointer.offset)
-            )
-            if value == 0 { return nil }
-        } else {
-            let value: UInt32 = try! fileHandle.read(
-                offset: numericCast(headerStartOffset + pointer.offset)
-            )
-            if value == 0 { return nil }
-        }
-        return offset
+        return pointer.rebaseTargetRuntimeOffset(for: self)
     }
 
-
+    /// Resolves a chained bind at a file offset relative to the Mach-O header.
+    /// For images with chained binds in a dyld cache, the offset is relative
+    /// to the start of the file represented by ``cache``.
     public func resolveBind(
-        at offset: UInt64
+        at fileOffset: UInt64
     ) -> (DyldChainedImport, addend: UInt64)? {
         guard let chainedFixup = dyldChainedFixups,
-              let startsInImage = chainedFixup.startsInImage else {
+              let pointer = chainedFixup.pointer(forFileOffset: fileOffset, in: self),
+              let (ordinal, addend) = pointer.bindOrdinalAndAddend(for: self) else {
             return nil
         }
-        let startsInSegments = chainedFixup.startsInSegments(
-            of: startsInImage
-        )
 
-        for segment in startsInSegments {
-            let pointers = chainedFixup.pointers(of: segment, in: self)
-            guard let pointer = pointers.first(where: {
-                $0.offset == offset
-            }) else { continue }
-            guard pointer.fixupInfo.bind != nil,
-                  let (ordinal, addend) = pointer.bindOrdinalAndAddend(for: self) else {
-                return nil
-            }
-            return (chainedFixup.imports[ordinal], addend)
-        }
-        return nil
+        let imports = chainedFixup.imports
+        guard imports.indices.contains(ordinal) else { return nil }
+        return (imports[ordinal], addend)
     }
 }
 
@@ -949,9 +1077,9 @@ extension MachOFile {
             return cache.fileOffset(of: vmaddr)
         }
         if is64Bit {
-            return _fileOffset(of: vmaddr, in: segments64)
+            return _fileOffset(of: vmaddr, in: loadCommands._uncheckedInfos(.segment64, as: SegmentCommand64.self))
         } else {
-            return _fileOffset(of: vmaddr, in: segments32)
+            return _fileOffset(of: vmaddr, in: loadCommands._uncheckedInfos(.segment, as: SegmentCommand.self))
         }
     }
 
@@ -961,10 +1089,12 @@ extension MachOFile {
         in segments: Segments
     ) -> UInt64? where Segments.Element: SegmentCommandProtocol {
         for segment in segments {
-            let segmentVMAddr = UInt64(segment.virtualMemoryAddress)
-            if segmentVMAddr <= vmaddr,
-               vmaddr < segmentVMAddr + UInt64(segment.virtualMemorySize) {
-                return vmaddr + UInt64(segment.fileOffset) - segmentVMAddr
+            let segmentVMAddr = segment.virtualMemoryAddress
+            if let range = segment.virtualMemoryRange,
+               range.contains(vmaddr) {
+                let (offset, overflow) = (vmaddr - segmentVMAddr)
+                    .addingReportingOverflow(UInt64(segment.fileOffset))
+                return overflow ? nil : offset
             }
             if vmaddr < segmentVMAddr,
                segment.segmentName == SEG_TEXT {

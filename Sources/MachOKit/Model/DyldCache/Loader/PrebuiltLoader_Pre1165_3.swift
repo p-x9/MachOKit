@@ -10,7 +10,7 @@ public struct PrebuiltLoader_Pre1165_3: LayoutWrapper, PrebuiltLoaderProtocol {
     public typealias Layout = prebuilt_loader_pre1165_3
 
     public var layout: Layout
-    public var address: Int
+    public var address: UInt64
 }
 
 extension PrebuiltLoader_Pre1165_3 {
@@ -56,8 +56,7 @@ extension PrebuiltLoader_Pre1165_3 {
 
 extension PrebuiltLoader_Pre1165_3 {
     public func path(in cache: DyldCacheLoaded) -> String? {
-        // swiftlint:disable:previous unused_parameter
-        guard let baseAddress = UnsafeRawPointer(bitPattern: address) else {
+        guard let baseAddress = cache.pointer(forUnslidAddress: address) else {
             return nil
         }
         return String(
@@ -68,9 +67,8 @@ extension PrebuiltLoader_Pre1165_3 {
     }
 
     public func altPath(in cache: DyldCacheLoaded) -> String? {
-        // swiftlint:disable:previous unused_parameter
         guard layout.altPathOffset != 0 else { return nil }
-        guard let baseAddress = UnsafeRawPointer(bitPattern: address) else {
+        guard let baseAddress = cache.pointer(forUnslidAddress: address) else {
             return nil
         }
         return String(
@@ -81,9 +79,8 @@ extension PrebuiltLoader_Pre1165_3 {
     }
 
     public func dependentLoaderRefs(in cache: DyldCacheLoaded) -> MemorySequence<LoaderRef>? {
-        // swiftlint:disable:previous unused_parameter
         guard layout.dependentLoaderRefsArrayOffset != 0,
-              let baseAddress = UnsafeRawPointer(bitPattern: address) else {
+              let baseAddress = cache.pointer(forUnslidAddress: address) else {
             return nil
         }
         return .init(
@@ -95,9 +92,8 @@ extension PrebuiltLoader_Pre1165_3 {
     }
 
     public func objcBinaryInfo(in cache: DyldCacheLoaded) -> ObjCBinaryInfo? {
-        // swiftlint:disable:previous unused_parameter
         guard layout.objcBinaryInfoOffset != 0,
-              let baseAddress = UnsafeRawPointer(bitPattern: address) else {
+              let baseAddress = cache.pointer(forUnslidAddress: address) else {
             return nil
         }
         return baseAddress
@@ -130,7 +126,7 @@ extension PrebuiltLoader_Pre1165_3 {
         in cache: Cache
     ) -> String? {
         guard let offset = cache.fileOffset(
-            of: numericCast(address) + numericCast(layout.pathOffset)
+            of: address &+ numericCast(layout.pathOffset)
         ) else { return nil }
         return cache.fileHandle.readString(offset: offset)
     }
@@ -140,7 +136,7 @@ extension PrebuiltLoader_Pre1165_3 {
     ) -> String? {
         guard layout.altPathOffset != 0 else { return nil }
         guard let offset = cache.fileOffset(
-            of: numericCast(address) + numericCast(layout.altPathOffset)
+            of: address &+ numericCast(layout.altPathOffset)
         ) else { return nil }
         return cache.fileHandle.readString(offset: offset)
     }
@@ -150,7 +146,7 @@ extension PrebuiltLoader_Pre1165_3 {
     ) -> DataSequence<LoaderRef>? {
         guard layout.dependentLoaderRefsArrayOffset != 0,
               let offset = cache.fileOffset(
-                of: numericCast(address) + numericCast(layout.dependentLoaderRefsArrayOffset)
+                of: address &+ numericCast(layout.dependentLoaderRefsArrayOffset)
               ) else {
             return nil
         }
@@ -165,7 +161,7 @@ extension PrebuiltLoader_Pre1165_3 {
     ) -> ObjCBinaryInfo? {
         guard layout.objcBinaryInfoOffset != 0 else { return nil }
         guard let offset = cache.fileOffset(
-            of: numericCast(address) + numericCast(layout.objcBinaryInfoOffset)
+            of: address &+ numericCast(layout.objcBinaryInfoOffset)
         ) else { return nil }
         return cache.fileHandle.read(offset: offset)
     }

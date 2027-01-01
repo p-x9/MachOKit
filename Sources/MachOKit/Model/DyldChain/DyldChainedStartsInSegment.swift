@@ -14,6 +14,7 @@ public struct DyldChainedStartsInSegment: LayoutWrapper, Sendable {
 
     public var layout: Layout
     public let offset: Int
+    /// Index of the corresponding segment load command, in segment command order.
     public let segmentIndex: Int
 
     public var pointerFormat: DyldChainedFixupPointerFormat? {

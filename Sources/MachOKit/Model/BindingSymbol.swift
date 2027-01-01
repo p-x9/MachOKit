@@ -12,8 +12,8 @@ public struct BindingSymbol: Sendable {
     public let type: BindType
     public let libraryOrdinal: Int
     public let segmentIndex: UInt
-    public let segmentOffset: UInt
-    public let addend: Int
+    public let segmentOffset: UInt64
+    public let addend: Int64
     public let symbolName: String
 
     /// Creates a binding with its library ordinal and segment location.
@@ -21,8 +21,8 @@ public struct BindingSymbol: Sendable {
         type: BindType,
         libraryOrdinal: Int,
         segmentIndex: UInt,
-        segmentOffset: UInt,
-        addend: Int,
+        segmentOffset: UInt64,
+        addend: Int64,
         symbolName: String
     ) {
         self.type = type
@@ -122,20 +122,26 @@ extension  BindingSymbol {
 }
 
 extension BindingSymbol {
-    public func address(in machO: MachOImage) -> UInt? {
+    /// Unslid virtual memory address of the location: the segment's
+    /// `vmaddr` plus ``segmentOffset``, or `nil` if the segment is missing
+    /// or the sum overflows.
+    public func address(in machO: MachOImage) -> UInt64? {
         if machO.is64Bit, let segment = segment64(in: machO) {
-            return UInt(segment.vmaddr) + segmentOffset
+            return segment.unslidAddress(atOffset: segmentOffset)
         } else if let segment = segment32(in: machO) {
-            return UInt(segment.vmaddr) + segmentOffset
+            return segment.unslidAddress(atOffset: segmentOffset)
         }
         return nil
     }
 
-    public func address(in machO: MachOFile) -> UInt? {
+    /// Unslid virtual memory address of the location: the segment's
+    /// `vmaddr` plus ``segmentOffset``, or `nil` if the segment is missing
+    /// or the sum overflows.
+    public func address(in machO: MachOFile) -> UInt64? {
         if machO.is64Bit, let segment = segment64(in: machO) {
-            return UInt(segment.vmaddr) + segmentOffset
+            return segment.unslidAddress(atOffset: segmentOffset)
         } else if let segment = segment32(in: machO) {
-            return UInt(segment.vmaddr) + segmentOffset
+            return segment.unslidAddress(atOffset: segmentOffset)
         }
         return nil
     }

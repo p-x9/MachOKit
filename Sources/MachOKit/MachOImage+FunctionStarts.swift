@@ -12,7 +12,7 @@ extension MachOImage {
     public struct FunctionStarts: Sequence {
         public let basePointer: UnsafePointer<UInt8>
         public let functionStartsSize: Int
-        public let functionStartBase: UInt
+        public let functionStartBase: UInt64
 
         public func makeIterator() -> Iterator {
             .init(
@@ -31,13 +31,14 @@ extension MachOImage.FunctionStarts {
         text: SegmentCommand64,
         vmaddrSlide: Int
     ) {
-        var linkeditStart = vmaddrSlide
-        linkeditStart += numericCast(linkedit.layout.vmaddr - linkedit.layout.fileoff)
-        guard let linkeditStartPtr = UnsafeRawPointer(bitPattern: linkeditStart) else {
+        guard let linkeditStartPtr = linkedit.startPtr(
+            vmaddrSlide: vmaddrSlide
+        ) else {
             return nil
         }
 
         let start = linkeditStartPtr
+            .advanced(by: -numericCast(linkedit.fileoff))
             .advanced(by: numericCast(functionStarts.dataoff))
             .assumingMemoryBound(to: UInt8.self)
         let size: Int = numericCast(functionStarts.datasize)
@@ -55,13 +56,14 @@ extension MachOImage.FunctionStarts {
         text: SegmentCommand,
         vmaddrSlide: Int
     ) {
-        var linkeditStart = vmaddrSlide
-        linkeditStart += numericCast(linkedit.layout.vmaddr - linkedit.layout.fileoff)
-        guard let linkeditStartPtr = UnsafeRawPointer(bitPattern: linkeditStart) else {
+        guard let linkeditStartPtr = linkedit.startPtr(
+            vmaddrSlide: vmaddrSlide
+        ) else {
             return nil
         }
 
         let start = linkeditStartPtr
+            .advanced(by: -numericCast(linkedit.fileoff))
             .advanced(by: numericCast(functionStarts.dataoff))
             .assumingMemoryBound(to: UInt8.self)
         let size: Int = numericCast(functionStarts.datasize)
@@ -80,15 +82,15 @@ extension MachOImage.FunctionStarts {
 
         private let basePointer: UnsafePointer<UInt8>
         private let functionStartsSize: Int
-        private let functionStartBase: UInt
+        private let functionStartBase: UInt64
 
         private var nextOffset: Int = 0
-        private var lastFunctionOffset: UInt = 0
+        private var lastFunctionOffset: UInt64 = 0
 
         init(
             basePointer: UnsafePointer<UInt8>,
             functionStartsSize: Int,
-            functionStartBase: UInt
+            functionStartBase: UInt64
         ) {
             self.basePointer = basePointer
             self.functionStartsSize = functionStartsSize

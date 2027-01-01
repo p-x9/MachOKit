@@ -33,24 +33,10 @@ extension TrieTreeProtocol {
             return []
         }
         var result: [Element] = []
-        recurseTrie(entry: root, result: &result)
-        return result
-    }
-
-    private func recurseTrie(
-        entry: Element,
-        result: inout [Element]
-    ) {
-        result.append(entry)
-        for child in entry.children {
-            guard let entry = element(atOffset: Int(child.offset)) else {
-                continue
-            }
-            recurseTrie(
-                entry: entry,
-                result: &result
-            )
+        walkTrie(name: nil, entry: root) { entry, _ in
+            result.append(entry)
         }
+        return result
     }
 }
 
@@ -65,18 +51,10 @@ extension TrieTreeProtocol {
         entry: Element,
         result: inout [(String, Content)]
     ) {
-        if let content = entry.content {
-            result.append((currentName, content))
-        }
-        for child in entry.children {
-            guard let entry = element(atOffset: Int(child.offset)) else {
-                continue
+        walkTrie(name: currentName, entry: entry) { entry, name in
+            if let content = entry.content {
+                result.append((name(), content))
             }
-            _recurseTrie(
-                currentName: currentName + child.label,
-                entry: entry,
-                result: &result
-            )
         }
     }
 
@@ -90,18 +68,88 @@ extension TrieTreeProtocol {
         entry: Element,
         result: inout [(String, Element)]
     ) {
-        if entry.isTerminal {
-            result.append((currentName, entry))
+        walkTrie(name: currentName, entry: entry) { entry, name in
+            if entry.isTerminal {
+                result.append((name(), entry))
+            }
         }
-        for child in entry.children {
-            guard let entry = element(atOffset: Int(child.offset)) else {
+    }
+
+    /// Pre-order walk with an explicit stack, so that deep tries cannot overflow
+    /// the call stack. Only nodes already on the current path are skipped, so
+    /// cycles terminate while shared nodes are still visited via every parent.
+    private func walkTrie(
+        name: String?,
+        entry root: Element,
+        _ visit: (_ entry: Element, _ name: () -> String) -> Void
+    ) {
+        // Path depth up to which the path is searched linearly instead of hashed
+        let linearPathSearchLimit = 32
+
+        // `nil` if the caller does not need names
+        var nameBytes = name.map { Array($0.utf8) }
+        // Nodes on the current path whose children are still being visited,
+        // with the lowest and highest offsets of the path below `root`.
+        //
+        // Linkers lay a trie out so that offsets only fall, or only rise, along
+        // a path, so a child is normally outside that range and cannot be on
+        // the path. The path is only searched for other, malformed, layouts.
+        var stack: [(children: [Element.Child], nameCount: Int, nextChild: Int, minOffset: Int, maxOffset: Int)] = [
+            (root.children, nameBytes?.count ?? 0, 0, .max, .min)
+        ]
+        // Offsets of the nodes on `stack` below `root`
+        var offsets: [Int] = []
+        // Mirror of `offsets` for deep paths, built on demand
+        var path: Set<Int>?
+        visit(root) { name ?? "" }
+
+        while !stack.isEmpty {
+            let top = stack.count - 1
+            let index = stack[top].nextChild
+            guard index < stack[top].children.count else {
+                stack.removeLast()
+                guard let offset = offsets.popLast() else { continue }
+                if path != nil {
+                    if offsets.count <= linearPathSearchLimit {
+                        path = nil
+                    } else {
+                        path!.remove(offset)
+                    }
+                }
                 continue
             }
-            _recurseTrieTerminal(
-                currentName: currentName + child.label,
-                entry: entry,
-                result: &result
-            )
+            stack[top].nextChild += 1
+
+            guard let entry = element(atOffset: Int(stack[top].children[index].offset)) else {
+                continue
+            }
+            if entry.offset == root.offset {
+                continue
+            }
+            let minOffset = stack[top].minOffset
+            let maxOffset = stack[top].maxOffset
+            if minOffset <= entry.offset, entry.offset <= maxOffset {
+                let isOnPath: Bool
+                if offsets.count <= linearPathSearchLimit {
+                    isOnPath = offsets.contains(entry.offset)
+                } else {
+                    if path == nil { path = Set(offsets) }
+                    isOnPath = path!.contains(entry.offset)
+                }
+                if isOnPath { continue }
+            }
+            nameBytes?.removeSubrange(stack[top].nameCount...)
+            nameBytes?.append(contentsOf: stack[top].children[index].label.utf8)
+            visit(entry) { String(decoding: nameBytes ?? [], as: UTF8.self) }
+            offsets.append(entry.offset)
+            path?.insert(entry.offset)
+            stack.append((
+                entry.children,
+                nameBytes?.count ?? 0,
+                0,
+                Swift.min(minOffset, entry.offset),
+                Swift.max(maxOffset, entry.offset)
+            ))
         }
     }
 }
@@ -115,6 +163,7 @@ extension TrieTreeProtocol {
 
         var currentLabel = ""
         var current = element(atOffset: 0)
+        var visited: Set<Int> = [0]
 
         while true {
             guard let child = current?.children.first(
@@ -122,14 +171,16 @@ extension TrieTreeProtocol {
                     key.starts(with: currentLabel + child.label)
                 }
             ) else { break }
+            let offset = Int(child.offset)
+            guard visited.insert(offset).inserted else { break }
             currentLabel += child.label
-            current = element(atOffset: numericCast(child.offset))
+            current = element(atOffset: offset)
 
             if key == currentLabel {
                 guard let content = current?.content else {
                     return nil
                 }
-                return (numericCast(child.offset), content)
+                return (offset, content)
             }
         }
         return nil
@@ -144,6 +195,7 @@ extension TrieTreeProtocol {
 
         var currentLabel = ""
         var current = element(atOffset: 0)
+        var visited: Set<Int> = [0]
 
         while true {
             guard let child = current?.children.first(
@@ -152,24 +204,20 @@ extension TrieTreeProtocol {
                     return prefix.starts(with: label) || label.starts(with: prefix)
                 }
             ) else { break }
+            let offset = Int(child.offset)
+            guard visited.insert(offset).inserted else { break }
             currentLabel += child.label
-            current = element(atOffset: numericCast(child.offset))
+            current = element(atOffset: offset)
 
             if currentLabel.starts(with: prefix),
                let current {
-                var result: [(String, Int, Content)] = []
-                if let content = current.content {
-                    result.append(
-                        (currentLabel, numericCast(current.offset), content)
-                    )
-                }
+                // Includes `current` itself if it is a terminal
                 var terminals: [(String, Element)] = []
                 _recurseTrieTerminal(currentName: currentLabel, entry: current, result: &terminals)
-                result += terminals.compactMap {
+                return terminals.compactMap {
                     guard let content = $1.content else { return nil }
                     return ($0, $1.offset, content)
                 }
-                return result
             }
         }
         return []

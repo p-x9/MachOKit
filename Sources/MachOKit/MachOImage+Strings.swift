@@ -22,8 +22,8 @@ extension MachOImage.UnicodeStrings {
         symtab: LoadCommandInfo<symtab_command>,
         isSwapped: Bool = false
     ) {
-        let fileSlide = Int(linkedit.vmaddr) - Int(text.vmaddr) - Int(linkedit.fileoff)
-        let offset: Int = numericCast(symtab.stroff) + numericCast(fileSlide)
+        let fileSlide = MachOImage.linkEditFileSlide(text: text, linkedit: linkedit)
+        let offset: Int = numericCast(symtab.stroff) &+ fileSlide
         let tableSize: Int = numericCast(symtab.strsize)
         self.init(
             source: MemoryUnicodeStringsSource(
@@ -43,8 +43,8 @@ extension MachOImage.UnicodeStrings {
         symtab: LoadCommandInfo<symtab_command>,
         isSwapped: Bool = false
     ) {
-        let fileSlide = Int(linkedit.vmaddr) - Int(text.vmaddr) - Int(linkedit.fileoff)
-        let offset: Int = numericCast(symtab.stroff) + numericCast(fileSlide)
+        let fileSlide = MachOImage.linkEditFileSlide(text: text, linkedit: linkedit)
+        let offset: Int = numericCast(symtab.stroff) &+ fileSlide
         let tableSize: Int = numericCast(symtab.strsize)
         self.init(
             source: MemoryUnicodeStringsSource(

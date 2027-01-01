@@ -10,7 +10,7 @@ import Foundation
 import MachOKitC
 
 protocol _OldObjCOptimizationProtocol {
-    var offset: Int { get }
+    var offset: UInt64 { get }
 }
 
 extension OldObjCOptimization12: _OldObjCOptimizationProtocol {}
@@ -28,17 +28,17 @@ extension _OldObjCOptimizationProtocol {
         guard rwOffset > 0 else {
             return nil
         }
-        let offset: UInt64 = numericCast(offset) + numericCast(rwOffset)
-        let sharedRegionStart = cache.mainCacheHeader.sharedRegionStart
+        let offset = offset + numericCast(rwOffset)
+        guard let baseAddress = cache.mainCacheUnslidLoadAddress else { return nil }
         guard let resolvedOffset = cache.fileOffset(
-            of: sharedRegionStart + offset
+            of: baseAddress + offset
         ) else {
             return nil
         }
         let layout: ObjCHeaderOptimizationRW64.Layout = cache.fileHandle.read(offset: resolvedOffset)
         return .init(
             layout: layout,
-            offset: numericCast(offset)
+            offset: offset
         )
     }
 
@@ -49,17 +49,17 @@ extension _OldObjCOptimizationProtocol {
         guard rwOffset > 0 else {
             return nil
         }
-        let offset: UInt64 = numericCast(offset) + numericCast(rwOffset)
-        let sharedRegionStart = cache.mainCacheHeader.sharedRegionStart
+        let offset = offset + numericCast(rwOffset)
+        guard let baseAddress = cache.mainCacheUnslidLoadAddress else { return nil }
         guard let resolvedOffset = cache.fileOffset(
-            of: sharedRegionStart + offset
+            of: baseAddress + offset
         ) else {
             return nil
         }
         let layout: ObjCHeaderOptimizationRW32.Layout = cache.fileHandle.read(offset: resolvedOffset)
         return .init(
             layout: layout,
-            offset: numericCast(offset)
+            offset: offset
         )
     }
 }
@@ -72,13 +72,13 @@ extension _OldObjCOptimizationProtocol {
         guard rwOffset > 0 else {
             return nil
         }
-        let offset: Int = numericCast(offset) + numericCast(rwOffset)
+        let offset = offset + numericCast(rwOffset)
         let layout: ObjCHeaderOptimizationRW64.Layout = cache.ptr
-            .advanced(by: offset)
+            .advanced(by: numericCast(offset))
             .autoBoundPointee()
         return .init(
             layout: layout,
-            offset: numericCast(offset)
+            offset: offset
         )
     }
 
@@ -89,13 +89,13 @@ extension _OldObjCOptimizationProtocol {
         guard rwOffset > 0 else {
             return nil
         }
-        let offset: Int = numericCast(offset) + numericCast(rwOffset)
+        let offset = offset + numericCast(rwOffset)
         let layout: ObjCHeaderOptimizationRW32.Layout = cache.ptr
-            .advanced(by: offset)
+            .advanced(by: numericCast(offset))
             .autoBoundPointee()
         return .init(
             layout: layout,
-            offset: numericCast(offset)
+            offset: offset
         )
     }
 }
@@ -110,17 +110,17 @@ extension _OldObjCOptimizationProtocol {
         guard roOffset > 0 else {
             return nil
         }
-        let offset: UInt64 = numericCast(offset) + numericCast(roOffset)
-        let sharedRegionStart = cache.mainCacheHeader.sharedRegionStart
+        let offset = offset + numericCast(roOffset)
+        guard let baseAddress = cache.mainCacheUnslidLoadAddress else { return nil }
         guard let resolvedOffset = cache.fileOffset(
-            of: sharedRegionStart + offset
+            of: baseAddress + offset
         ) else {
             return nil
         }
         let layout: ObjCHeaderOptimizationRO64.Layout = cache.fileHandle.read(offset: resolvedOffset)
         return .init(
             layout: layout,
-            offset: numericCast(offset)
+            offset: offset
         )
     }
 
@@ -131,17 +131,17 @@ extension _OldObjCOptimizationProtocol {
         guard roOffset > 0 else {
             return nil
         }
-        let offset: UInt64 = numericCast(offset) + numericCast(roOffset)
-        let sharedRegionStart = cache.mainCacheHeader.sharedRegionStart
+        let offset = offset + numericCast(roOffset)
+        guard let baseAddress = cache.mainCacheUnslidLoadAddress else { return nil }
         guard let resolvedOffset = cache.fileOffset(
-            of: sharedRegionStart + offset
+            of: baseAddress + offset
         ) else {
             return nil
         }
         let layout: ObjCHeaderOptimizationRO32.Layout = cache.fileHandle.read(offset: resolvedOffset)
         return .init(
             layout: layout,
-            offset: numericCast(offset)
+            offset: offset
         )
     }
 }
@@ -154,13 +154,13 @@ extension _OldObjCOptimizationProtocol {
         guard roOffset > 0 else {
             return nil
         }
-        let offset: Int = numericCast(offset) + numericCast(roOffset)
+        let offset = offset + numericCast(roOffset)
         let layout: ObjCHeaderOptimizationRO64.Layout = cache.ptr
-            .advanced(by: offset)
+            .advanced(by: numericCast(offset))
             .autoBoundPointee()
         return .init(
             layout: layout,
-            offset: numericCast(offset)
+            offset: offset
         )
     }
 
@@ -171,13 +171,13 @@ extension _OldObjCOptimizationProtocol {
         guard roOffset > 0 else {
             return nil
         }
-        let offset: Int = numericCast(offset) + numericCast(roOffset)
+        let offset = offset + numericCast(roOffset)
         let layout: ObjCHeaderOptimizationRO32.Layout = cache.ptr
-            .advanced(by: offset)
+            .advanced(by: numericCast(offset))
             .autoBoundPointee()
         return .init(
             layout: layout,
-            offset: numericCast(offset)
+            offset: offset
         )
     }
 }

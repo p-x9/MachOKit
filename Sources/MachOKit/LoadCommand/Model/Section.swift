@@ -13,8 +13,8 @@ public protocol SectionProtocol: LayoutWrapper, Sendable {
     var sectionName: String { get }
     // Segment name this section goes in
     var segmentName: String { get }
-    /// Memory address
-    var address: Int { get }
+    /// Unslid memory address (`addr`)
+    var address: UInt64 { get }
     /// Size in bytes
     var size: Int { get }
     /// FIle offset
@@ -121,8 +121,7 @@ extension SectionProtocol {
     }
 
     public func startPtr(vmaddrSlide: Int) -> UnsafeRawPointer? {
-        let address = vmaddrSlide + address
-        return UnsafeRawPointer(bitPattern: address)
+        UnsafeRawPointer(unslidAddress: address, vmaddrSlide: vmaddrSlide)
     }
 }
 
@@ -146,7 +145,7 @@ extension Section {
         .init(tuple: layout.segname)
     }
 
-    public var address: Int {
+    public var address: UInt64 {
         numericCast(layout.addr)
     }
 
@@ -189,7 +188,7 @@ extension Section {
             guard let stubSize, stubSize > 0 else { return nil }
             return numericCast(layout.size) / stubSize
         } else {
-            return numericCast(layout.size) / MemoryLayout<pointer_t>.size
+            return numericCast(layout.size) / MemoryLayout<UInt32>.size
         }
     }
 
@@ -219,8 +218,8 @@ extension Section64 {
         .init(tuple: layout.segname)
     }
 
-    public var address: Int {
-        numericCast(layout.addr)
+    public var address: UInt64 {
+        layout.addr
     }
 
     public var size: Int {
@@ -262,7 +261,7 @@ extension Section64 {
             guard let stubSize, stubSize > 0 else { return nil }
             return numericCast(layout.size) / stubSize
         } else {
-            return numericCast(layout.size) / MemoryLayout<pointer_t>.size
+            return numericCast(layout.size) / MemoryLayout<UInt64>.size
         }
     }
 
@@ -307,7 +306,7 @@ extension SectionProtocol {
         let tableSize = size
         return MachOImage.Strings(
             basePointer: basePointer.assumingMemoryBound(to: UInt8.self),
-            offset: Int(bitPattern: basePointer) - Int(bitPattern: machO.ptr),
+            offset: machO.ptr.distance(to: basePointer),
             tableSize: tableSize
         )
     }

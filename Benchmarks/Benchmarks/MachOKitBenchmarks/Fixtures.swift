@@ -59,7 +59,7 @@ enum BenchmarkFixtures {
         guard !rebases.isEmpty else {
             benchmark.error(
                 """
-                Mach-O benchmark fixture has no classic dyld rebase opcodes: \(machO.url.path).
+                Mach-O benchmark fixture has no classic dyld rebase opcodes: \(machO.url?.path ?? machO.imagePath).
                 Set MACHOKIT_BENCH_MACHO to a thin Mach-O with LC_DYLD_INFO_ONLY rebase data.
                 """
             )
@@ -73,7 +73,7 @@ enum BenchmarkFixtures {
         guard !bindings.isEmpty else {
             benchmark.error(
                 """
-                Mach-O benchmark fixture has no classic dyld bind opcodes: \(machO.url.path).
+                Mach-O benchmark fixture has no classic dyld bind opcodes: \(machO.url?.path ?? machO.imagePath).
                 Set MACHOKIT_BENCH_MACHO to a thin Mach-O with LC_DYLD_INFO_ONLY bind data.
                 """
             )
@@ -141,10 +141,14 @@ enum BenchmarkFixtures {
             stride(
                 from: 0,
                 to: max(segment.virtualMemorySize, 1),
-                by: max(segment.virtualMemorySize / 64, 1)
+                by: Int(clamping: max(segment.virtualMemorySize / 64, 1))
             )
             .lazy
-            .map { UInt64(segment.virtualMemoryAddress + $0) }
+            .compactMap {
+                let (address, overflow) = segment.virtualMemoryAddress
+                    .addingReportingOverflow($0)
+                return overflow ? nil : address
+            }
         }
         let result = Array(addresses.prefix(limit))
         return result.isEmpty ? [0] : result

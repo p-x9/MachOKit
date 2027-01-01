@@ -21,7 +21,7 @@ extension MachOImage {
             basePointer: ptr
                 .assumingMemoryBound(to: CFString64.Layout.self),
             count: count,
-            address: numericCast(section.address),
+            address: section.address,
             makeValue: { CFString64(layout: $0, address: $1) }
         )
     }
@@ -41,7 +41,7 @@ extension MachOImage {
             basePointer: ptr
                 .assumingMemoryBound(to: CFString32.Layout.self),
             count: count,
-            address: numericCast(section.address),
+            address: section.address,
             makeValue: { CFString32(layout: $0, address: $1) }
         )
     }

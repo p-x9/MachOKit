@@ -23,18 +23,49 @@ extension Sequence {
     }
 }
 
+/// Bounds the `*_TIMES*` opcodes, whose repeat counts are otherwise unlimited.
+///
+/// Checks that all `count` pointers, starting at `segmentOffset` and `skip`
+/// bytes apart, lie within the segment.
+/// dyld rejects the stream once `segmentOffset > segmentSize - ptrSize`.
+private func isPointerRunInSegment(
+    segmentIndex: Int,
+    segmentOffset: UInt64,
+    count: UInt64,
+    skip: UInt64 = 0,
+    ptrSize: Int,
+    segmentSizes: [UInt64]
+) -> Bool {
+    guard count > 0 else { return true }
+    guard segmentSizes.indices.contains(segmentIndex) else { return false }
+
+    // Offset of the last pointer, relative to `segmentOffset`
+    var span: UInt64 = 0
+    if count > 1 {
+        let (stride, strideOverflow) = skip.addingReportingOverflow(UInt64(ptrSize))
+        let (product, spanOverflow) = (count - 1).multipliedReportingOverflow(by: stride)
+        guard !strideOverflow, !spanOverflow else { return false }
+        span = product
+    }
+
+    let (last, lastOverflow) = segmentOffset.addingReportingOverflow(span)
+    let (end, endOverflow) = last.addingReportingOverflow(UInt64(ptrSize))
+    return !lastOverflow && !endOverflow && end <= segmentSizes[segmentIndex]
+}
+
 // https://opensource.apple.com/source/ld64/ld64-253.9/src/other/dyldinfo.cpp.auto.html
 extension Sequence<BindOperation> {
     func bindings(
-        is64Bit: Bool
+        is64Bit: Bool,
+        segmentSizes: [UInt64]
     ) -> [BindingSymbol] {
         var symbolName = "??"
         var libraryOrdinal: Int = 0
         var bindType: BindType = .pointer
-        var addend: Int = 0
+        var addend: Int64 = 0
 
         var segmentIndex: UInt = 0
-        var segmentOffset: UInt = 0
+        var segmentOffset: UInt64 = 0
 
         var bindings: [BindingSymbol] = []
 
@@ -84,7 +115,7 @@ extension Sequence<BindOperation> {
                         symbolName: symbolName
                     )
                 )
-                segmentOffset &+= UInt(ptrSize)
+                segmentOffset &+= UInt64(ptrSize)
 
             case let .do_bind_add_addr_uleb(offset: offset):
                 bindings.append(
@@ -97,7 +128,7 @@ extension Sequence<BindOperation> {
                         symbolName: symbolName
                     )
                 )
-                segmentOffset &+= UInt(ptrSize)
+                segmentOffset &+= UInt64(ptrSize)
                 segmentOffset &+= offset
 
             case let .do_bind_add_addr_imm_scaled(scale: scale):
@@ -111,9 +142,17 @@ extension Sequence<BindOperation> {
                         symbolName: symbolName
                     )
                 )
-                segmentOffset &+= (scale + 1) * UInt(ptrSize)
+                segmentOffset &+= (scale &+ 1) &* UInt64(ptrSize)
 
             case let .do_bind_uleb_times_skipping_uleb(count: count, skip: skip):
+                guard isPointerRunInSegment(
+                    segmentIndex: Int(clamping: segmentIndex),
+                    segmentOffset: segmentOffset,
+                    count: count,
+                    skip: skip,
+                    ptrSize: ptrSize,
+                    segmentSizes: segmentSizes
+                ) else { return bindings }
                 for _ in 0..<count {
                     bindings.append(
                         .init(
@@ -125,7 +164,7 @@ extension Sequence<BindOperation> {
                             symbolName: symbolName
                         )
                     )
-                    segmentOffset &+= skip + UInt(ptrSize)
+                    segmentOffset &+= skip &+ UInt64(ptrSize)
                 }
 
             default: break
@@ -137,11 +176,12 @@ extension Sequence<BindOperation> {
 
 extension Sequence<RebaseOperation> {
     func rebases(
-        is64Bit: Bool
+        is64Bit: Bool,
+        segmentSizes: [UInt64]
     ) -> [Rebase] {
         var rebaseType: RebaseType = .pointer
         var segmentIndex: Int = 0
-        var segmentOffset: UInt = 0
+        var segmentOffset: UInt64 = 0
 
         var rebases: [Rebase] = []
 
@@ -166,30 +206,46 @@ extension Sequence<RebaseOperation> {
                 segmentOffset &+= offset
 
             case let .add_addr_imm_scaled(scale: scale):
-                segmentOffset &+= scale * UInt(ptrSize)
+                segmentOffset &+= scale &* UInt64(ptrSize)
 
             case let .do_rebase_imm_times(count: count):
+                guard isPointerRunInSegment(
+                    segmentIndex: segmentIndex,
+                    segmentOffset: segmentOffset,
+                    count: count,
+                    ptrSize: ptrSize,
+                    segmentSizes: segmentSizes
+                ) else { return rebases }
                 for _ in 0..<count {
                     rebases.append(
                         .init(
                             type: rebaseType,
                             segmentIndex: segmentIndex,
-                            segmentOffset: segmentOffset
+                            segmentOffset: segmentOffset,
+                            is64BitPointer: is64Bit
                         )
                     )
-                    segmentOffset &+= UInt(ptrSize)
+                    segmentOffset &+= UInt64(ptrSize)
                 }
 
             case let .do_rebase_uleb_times(count: count):
+                guard isPointerRunInSegment(
+                    segmentIndex: segmentIndex,
+                    segmentOffset: segmentOffset,
+                    count: count,
+                    ptrSize: ptrSize,
+                    segmentSizes: segmentSizes
+                ) else { return rebases }
                 for _ in 0..<count {
                     rebases.append(
                         .init(
                             type: rebaseType,
                             segmentIndex: segmentIndex,
-                            segmentOffset: segmentOffset
+                            segmentOffset: segmentOffset,
+                            is64BitPointer: is64Bit
                         )
                     )
-                    segmentOffset &+= UInt(ptrSize)
+                    segmentOffset &+= UInt64(ptrSize)
                 }
 
             case let .do_rebase_add_addr_uleb(offset: offset):
@@ -197,23 +253,32 @@ extension Sequence<RebaseOperation> {
                     .init(
                         type: rebaseType,
                         segmentIndex: segmentIndex,
-                        segmentOffset: segmentOffset
+                        segmentOffset: segmentOffset,
+                        is64BitPointer: is64Bit
                     )
                 )
                 segmentOffset &+= offset
-                segmentOffset &+= UInt(ptrSize)
+                segmentOffset &+= UInt64(ptrSize)
 
             case let .do_rebase_uleb_times_skipping_uleb(count: count, skip: skip):
+                guard isPointerRunInSegment(
+                    segmentIndex: segmentIndex,
+                    segmentOffset: segmentOffset,
+                    count: count,
+                    skip: skip,
+                    ptrSize: ptrSize,
+                    segmentSizes: segmentSizes
+                ) else { return rebases }
                 for _ in 0..<count {
                     rebases.append(
                         .init(
                             type: rebaseType,
                             segmentIndex: segmentIndex,
-                            segmentOffset: segmentOffset
+                            segmentOffset: segmentOffset,
+                            is64BitPointer: is64Bit
                         )
                     )
-                    segmentOffset &+= skip
-                    segmentOffset &+= UInt(ptrSize)
+                    segmentOffset &+= skip &+ UInt64(ptrSize)
                 }
             }
         }

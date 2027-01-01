@@ -24,7 +24,10 @@ public protocol MachORepresentable {
     associatedtype FunctionStarts: Sequence<FunctionStart>
     associatedtype DataInCode: RandomAccessCollection<DataInCodeEntry>
     associatedtype DyldChainedFixups: DyldChainedFixupsProtocol
-    associatedtype ExternalRelocations: RandomAccessCollection<Relocation>
+    associatedtype Relocations: RandomAccessCollection<Relocation>
+
+    @available(*, deprecated, renamed: "Relocations")
+    typealias ExternalRelocations = Relocations
     associatedtype CodeSign: CodeSignProtocol
 
     /// A boolean value that indicates whether MachO is a 64-bit architecture.
@@ -56,7 +59,7 @@ public protocol MachORepresentable {
 
     /// The preferred unslid virtual address at which the Mach-O header is loaded.
     ///
-    /// This is normally the virtual memory address of the `__TEXT` segment.
+    /// This is the virtual memory address of the `__TEXT` segment, or `nil` if that segment is absent.
     var preferredLoadAddress: UInt64? { get }
 
     /// List of sections in all segments
@@ -160,21 +163,53 @@ public protocol MachORepresentable {
     var dyldChainedFixups: DyldChainedFixups? { get }
 
     /// Sequence of external relocation infos
-    var externalRelocations: ExternalRelocations? { get }
+    var externalRelocations: Relocations? { get }
+
+    /// Local relocation records from `LC_DYSYMTAB` (`locreloff` and `nlocrel`).
+    var localRelocations: Relocations? { get }
+
+    /// Classic rebase locations from local relocations and local indirect pointers.
+    ///
+    /// Like dyld, this is empty when the image uses `LC_DYLD_INFO(_ONLY)` (see ``rebases``)
+    /// or chained fixups, except in kernel collections, which can mix chained fixups
+    /// with classic relocations. Invalid records are skipped.
+    ///
+    /// dyld_info stopped printing classic fixups in dyld-1231.3, so the link
+    /// points to dyld-1165.3.
+    ///
+    /// [ld64 dyldinfo implementation](https://github.com/apple-oss-distributions/ld64/blob/59a99ab60399c5e6c49e6945a9e1049c42b71135/src/other/dyldinfo.cpp#L2290-L2434)
+    /// [dyld_info implementation](https://github.com/apple-oss-distributions/dyld/blob/a571176e8e00c47e95b95e3156820ebec0cbd5e6/other-tools/dyld_info.cpp#L877-L892)
+    /// [dyld implementation](https://github.com/apple-oss-distributions/dyld/blob/fd8d0c4d52320ebf64db34f3cb280310d905c5ae/common/MachOAnalyzer.cpp#L1033-L1145)
+    var classicRebases: [Rebase] { get }
 
     /// Sequence of classic binding symbols
     ///
     /// It is retrieved from ``externalRelocations`` and ``indirectSymbols``.
     ///
-    /// [ld64 implementation](https://github.com/apple-oss-distributions/ld64/blob/59a99ab60399c5e6c49e6945a9e1049c42b71135/src/other/dyldinfo.cpp#L2519)
-    /// [dyld implementation](https://github.com/apple-oss-distributions/dyld/blob/b492ac15734277d89795b6f97f0e2feb1aa45595/common/MachOAnalyzer.cpp#L1707)
+    /// Like dyld, this is empty for `MH_PRELOAD` images and when the image uses
+    /// `LC_DYLD_INFO(_ONLY)` (see ``bindingSymbols``) or chained fixups (see ``dyldChainedFixups``).
+    ///
+    /// dyld_info stopped printing classic fixups in dyld-1231.3, so the link
+    /// points to dyld-1165.3.
+    ///
+    /// [ld64 dyldinfo implementation](https://github.com/apple-oss-distributions/ld64/blob/59a99ab60399c5e6c49e6945a9e1049c42b71135/src/other/dyldinfo.cpp#L2519-L2586)
+    /// [dyld_info implementation](https://github.com/apple-oss-distributions/dyld/blob/a571176e8e00c47e95b95e3156820ebec0cbd5e6/other-tools/dyld_info.cpp#L896-L908)
+    /// [dyld implementation](https://github.com/apple-oss-distributions/dyld/blob/fd8d0c4d52320ebf64db34f3cb280310d905c5ae/common/MachOAnalyzer.cpp#L1702-L1800)
     var classicBindingSymbols: [ClassicBindingSymbol]? { get }
 
     /// Sequence of classic lazy binding symbols
     ///
     /// It is retrieved from ``indirectSymbols``.
     ///
-    /// [ld64 implementation](https://github.com/apple-oss-distributions/ld64/blob/59a99ab60399c5e6c49e6945a9e1049c42b71135/src/other/dyldinfo.cpp#L2590)
+    /// Like dyld, this is empty for `MH_PRELOAD` images and when the image uses
+    /// `LC_DYLD_INFO(_ONLY)` (see ``lazyBindingSymbols``) or chained fixups (see ``dyldChainedFixups``).
+    ///
+    /// dyld_info stopped printing classic fixups in dyld-1231.3, so the link
+    /// points to dyld-1165.3.
+    ///
+    /// [ld64 dyldinfo implementation](https://github.com/apple-oss-distributions/ld64/blob/59a99ab60399c5e6c49e6945a9e1049c42b71135/src/other/dyldinfo.cpp#L2590-L2641)
+    /// [dyld_info implementation](https://github.com/apple-oss-distributions/dyld/blob/a571176e8e00c47e95b95e3156820ebec0cbd5e6/other-tools/dyld_info.cpp#L896-L908)
+    /// [dyld implementation](https://github.com/apple-oss-distributions/dyld/blob/fd8d0c4d52320ebf64db34f3cb280310d905c5ae/common/MachOAnalyzer.cpp#L1174-L1267)
     var classicLazyBindingSymbols: [ClassicBindingSymbol]? { get }
 
     /// Code sign infos
@@ -358,28 +393,36 @@ extension MachORepresentable {
         guard let bindOperations else {
             return []
         }
-        return bindOperations.bindings(is64Bit: is64Bit)
+        return bindOperations.bindings(is64Bit: is64Bit, segmentSizes: segmentSizes)
     }
 
     public var weakBindingSymbols: [BindingSymbol] {
         guard let weakBindOperations else {
             return []
         }
-        return weakBindOperations.bindings(is64Bit: is64Bit)
+        return weakBindOperations.bindings(is64Bit: is64Bit, segmentSizes: segmentSizes)
     }
 
     public var lazyBindingSymbols: [BindingSymbol] {
         guard let lazyBindOperations else {
             return []
         }
-        return lazyBindOperations.bindings(is64Bit: is64Bit)
+        return lazyBindOperations.bindings(is64Bit: is64Bit, segmentSizes: segmentSizes)
     }
 
     public var rebases: [Rebase] {
         guard let rebaseOperations else {
             return []
         }
-        return rebaseOperations.rebases(is64Bit: is64Bit)
+        return rebaseOperations.rebases(is64Bit: is64Bit, segmentSizes: segmentSizes)
+    }
+
+    private var segmentSizes: [UInt64] {
+        if is64Bit {
+            segments64.map(\.virtualMemorySize)
+        } else {
+            segments32.map(\.virtualMemorySize)
+        }
     }
 }
 
@@ -824,157 +867,20 @@ extension MachORepresentable {
     }
 }
 
-extension MachORepresentable where IndirectSymbols.Index == Int {
-    public var classicLazyBindingSymbols: [ClassicBindingSymbol]? {
-        guard let indirectSymbols else { return nil }
-
-        var result: [ClassicBindingSymbol] = []
-
-        let symbols = self.symbols
-
-        for section in sections {
-            let type = section.flags.type
-            let attributes = section.flags.attributes
-            if type == .lazy_symbol_pointers {
-                guard let indirectSymbolIndex = section.indirectSymbolIndex,
-                      let count = section.numberOfIndirectSymbols else {
-                    continue
-                }
-
-                let indirectSymbols = indirectSymbols[indirectSymbolIndex ..< indirectSymbolIndex + count]
-                for (i, indirectSymbol) in indirectSymbols.enumerated() {
-                    guard let index = indirectSymbol.index,
-                          0 <= index && index < symbols.count else {
-                        continue
-                    }
-                    let pointerSize = is64Bit ? 8 : 4
-                    let address = section.address + pointerSize * i
-                    result.append(
-                        .init(
-                            type: .pointer,
-                            address: numericCast(address),
-                            symbolIndex: index,
-                            addend: 0
-                        )
-                    )
-                }
-            } else if type == .symbol_stubs,
-                      attributes.contains(.self_modifying_code) {
-                guard let indirectSymbolIndex = section.indirectSymbolIndex,
-                      let count = section.numberOfIndirectSymbols,
-                      section.size / 5 == count /* reserved2 = 5 */ else {
-                    continue
-                }
-                let indirectSymbols = indirectSymbols[indirectSymbolIndex ..< indirectSymbolIndex + count]
-                    .filter { !$0.isAbsolute }
-                for (i, indirectSymbol) in indirectSymbols.enumerated() {
-                    guard let index = indirectSymbol.index,
-                          0 <= index && index < symbols.count else {
-                        continue
-                    }
-                    let address = section.address + 5 * i
-                    result.append(
-                        .init(
-                            type: .pointer,
-                            address: numericCast(address),
-                            symbolIndex: index,
-                            addend: 0
-                        )
-                    )
-                }
-            }
-        }
-
-        return result
+extension MachORepresentable {
+    /// Whether the image has `LC_DYLD_INFO` or `LC_DYLD_INFO_ONLY`.
+    ///
+    /// [dyld implementation](https://github.com/apple-oss-distributions/dyld/blob/fd8d0c4d52320ebf64db34f3cb280310d905c5ae/common/MachOFile.cpp#L1491-L1494)
+    internal var _hasOpcodeFixups: Bool {
+        loadCommands.info(of: LoadCommand.dyldInfo) != nil ||
+            loadCommands.info(of: LoadCommand.dyldInfoOnly) != nil
     }
 
-    internal func _classicBindingSymbols(
-        addendLoader: (_ address: UInt64) -> Int64
-    ) -> [ClassicBindingSymbol]? {
-        let loadCommands = self.loadCommands
-
-        guard let text: any SegmentCommandProtocol = loadCommands.text64 ?? loadCommands.text else {
-            return nil
-        }
-        // https://github.com/apple-oss-distributions/ld64/blob/59a99ab60399c5e6c49e6945a9e1049c42b71135/src/other/dyldinfo.cpp#L2199
-        let extRelocBase: Int? = if header.cpuType == .x86_64 {
-            if header.fileType == .kextBundle {
-                text.virtualMemoryAddress
-            } else {
-                segments.first(
-                    where: { $0.initialProtection.contains(.write) }
-                )?.virtualMemoryAddress
-            }
-        } else { 0 }
-
-        var result: [ClassicBindingSymbol] = []
-
-        let symbols = self.symbols
-
-        // An x86_64 image may have no writable segment. In that case only
-        // external relocations lack a base; indirect symbols are independent.
-        if let extRelocBase, let externalRelocations {
-            for relocation in externalRelocations {
-                guard case let .general(info) = relocation.info else { continue }
-                guard let symbolIndex = info.symbolIndex,
-                      0 <= symbolIndex && symbolIndex < symbols.count else {
-                    continue
-                }
-                guard let cpu = header.cpuType,
-                      let type = info.type(for: cpu) else {
-                    continue
-                }
-                let address: UInt64 = numericCast(info.r_address) + numericCast(extRelocBase)
-                var addend: Int64 = addendLoader(address)
-                let symbol = symbols[AnyIndex(symbolIndex)]
-                if info.layout.r_type == 0 /* GENERIC_RELOC_VANILLA (pointer)*/ {
-                    addend = 0
-                }
-                if header.flags.contains(.prebound) {
-                    addend -= numericCast(symbol.offset)
-                }
-                result.append(
-                    .init(
-                        type: .relocation(type),
-                        address: numericCast(address),
-                        symbolIndex: symbolIndex,
-                        addend: numericCast(addend)
-                    )
-                )
-            }
-        }
-
-        if let indirectSymbols {
-            let sections = sections.filter {
-                $0.flags.type == .non_lazy_symbol_pointers
-            }
-            for section in sections {
-                guard let indirectSymbolIndex = section.indirectSymbolIndex,
-                      let count = section.numberOfIndirectSymbols else {
-                    continue
-                }
-                let indirectSymbols = indirectSymbols[indirectSymbolIndex ..< indirectSymbolIndex + count]
-                    .filter { !$0.isLocal }
-                for (i, indirectSymbol) in indirectSymbols.enumerated() {
-                    guard let index = indirectSymbol.index,
-                          0 <= index && index < symbols.count else {
-                        continue
-                    }
-                    let pointerSize = is64Bit ? 8 : 4
-                    let address = section.address + pointerSize * i
-                    result.append(
-                        .init(
-                            type: .pointer,
-                            address: numericCast(address),
-                            symbolIndex: index,
-                            addend: 0
-                        )
-                    )
-                }
-            }
-        }
-
-        return result
+    /// Whether the image has `LC_DYLD_CHAINED_FIXUPS`.
+    ///
+    /// [dyld implementation](https://github.com/apple-oss-distributions/dyld/blob/fd8d0c4d52320ebf64db34f3cb280310d905c5ae/common/MachOFile.cpp#L1486-L1489)
+    internal var _hasChainedFixupsLoadCommand: Bool {
+        loadCommands.dyldChainedFixups != nil
     }
 }
 
@@ -1021,7 +927,7 @@ extension MachORepresentable {
         case .arm:
             return 0x7FFFFFFF
         case .arm64:
-            if let platform = loadCommands.info(of: LoadCommand.buildVersion)?.platform {
+            if let platform = loadCommands.buildVersion?.platform {
                 if [
                     .macOS,
                     .driverKit
@@ -1053,7 +959,7 @@ extension MachORepresentable {
 extension MachORepresentable {
     private var isMacOS: Bool? {
         let loadCommands = loadCommands
-        if let platform = loadCommands.info(of: LoadCommand.buildVersion)?.platform  {
+        if let platform = loadCommands.buildVersion?.platform  {
             return [
                 .macOS,
                 .macOSExclaveKit,
@@ -1063,13 +969,13 @@ extension MachORepresentable {
                 platform
             )
         }
-        if loadCommands.info(of: LoadCommand.versionMinMacosx) != nil {
+        if loadCommands.versionMin(.versionMinMacosx) != nil {
             return true
         }
 
-        if loadCommands.info(of: LoadCommand.versionMinIphoneos) != nil ||
-            loadCommands.info(of: LoadCommand.versionMinWatchos) != nil ||
-            loadCommands.info(of: LoadCommand.versionMinTvos) != nil {
+        if loadCommands.versionMin(.versionMinIphoneos) != nil ||
+            loadCommands.versionMin(.versionMinWatchos) != nil ||
+            loadCommands.versionMin(.versionMinTvos) != nil {
             return false
         }
 

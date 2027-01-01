@@ -138,7 +138,7 @@ extension FullDyldCache {
         return mappingInfos
     }
 
-    /// Sequence of mapping and slide infos
+    /// Sequence of mapping and slide infos, including records derived from legacy headers.
     public var mappingAndSlideInfos: [DyldCacheMappingAndSlideInfo]? {
         if let _mappingAndSlideInfos { return _mappingAndSlideInfos }
         let mappingAndSlideInfos = zip(fileHandle._files, allCaches).compactMap { file, cache in

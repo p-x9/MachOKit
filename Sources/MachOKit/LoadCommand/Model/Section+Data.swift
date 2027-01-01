@@ -14,7 +14,6 @@ extension SectionProtocol {
     public func data(in machO: MachOFile) -> Data? {
         guard size >= 0,
               offset >= 0,
-              let address = UInt64(exactly: address),
               let sectionSize = UInt64(exactly: size) else {
             return nil
         }
@@ -54,7 +53,6 @@ extension SectionProtocol {
     @_spi(Support)
     public func data(in machO: MachOImage) -> Data? {
         guard size >= 0,
-              let address = UInt64(exactly: address),
               let sectionSize = UInt64(exactly: size) else {
             return nil
         }
@@ -69,9 +67,10 @@ extension SectionProtocol {
               let vmaddrSlide = machO.vmaddrSlide else {
             return nil
         }
-        let (runtimeAddress, runtimeOverflow) = self.address.addingReportingOverflow(vmaddrSlide)
-        guard !runtimeOverflow,
-              let pointer = UnsafeRawPointer(bitPattern: runtimeAddress) else {
+        guard let pointer = UnsafeRawPointer(
+            unslidAddress: address,
+            vmaddrSlide: vmaddrSlide
+        ) else {
             return nil
         }
         return Data(bytes: pointer, count: size)

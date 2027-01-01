@@ -26,10 +26,10 @@ extension MachOImage.RebaseOperations {
         linkedit: SegmentCommand64,
         info: dyld_info_command
     ) {
-        let fileSlide = Int(linkedit.vmaddr) - Int(text.vmaddr) - Int(linkedit.fileoff)
+        let fileSlide = MachOImage.linkEditFileSlide(text: text, linkedit: linkedit)
         let ptr = ptr
             .advanced(by: Int(info.rebase_off))
-            .advanced(by: Int(fileSlide))
+            .advanced(by: fileSlide)
             .assumingMemoryBound(to: UInt8.self)
 
         self.init(basePointer: ptr, rebaseSize: Int(info.rebase_size))
@@ -41,10 +41,10 @@ extension MachOImage.RebaseOperations {
         linkedit: SegmentCommand,
         info: dyld_info_command
     ) {
-        let fileSlide = Int(linkedit.vmaddr) - Int(text.vmaddr) - Int(linkedit.fileoff)
+        let fileSlide = MachOImage.linkEditFileSlide(text: text, linkedit: linkedit)
         let ptr = ptr
             .advanced(by: Int(info.rebase_off))
-            .advanced(by: Int(fileSlide))
+            .advanced(by: fileSlide)
             .assumingMemoryBound(to: UInt8.self)
 
         self.init(basePointer: ptr, rebaseSize: Int(info.rebase_size))

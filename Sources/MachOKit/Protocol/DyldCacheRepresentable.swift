@@ -110,10 +110,10 @@ public protocol DyldCacheRepresentable {
     /// - Returns: prebuiltLoaderSet
     func prebuiltLoaderSet(for programOffset: ProgramOffset) -> PrebuiltLoaderSet?
 
-    /// Expected file size of this cache
+    /// Expected file size of the file described by ``header``.
     ///
-    /// mapping information is used in the calculation.
-    /// Does not include subcache size.
+    /// Uses the end of the code signature, when its offset and size are both
+    /// recorded. For ``FullDyldCache``, this is the size of the main cache file.
     var expectedCacheFileSize: Int? { get }
 
     /// Convert vmaddr to file offset
@@ -167,10 +167,14 @@ extension DyldCacheRepresentable {
 
 extension DyldCacheRepresentable {
     public var expectedCacheFileSize: Int? {
-        guard let map = mappingAndSlideInfos?.max(
-            by: { lhs, rhs in lhs.fileOffset < rhs.fileOffset }
-        ) else { return nil }
-        return numericCast(map.fileOffset + map.size + header.codeSignatureSize)
+        let header = self.header
+        guard header.hasProperty(\.codeSignatureSize),
+              header.codeSignatureOffset > 0,
+              header.codeSignatureSize > 0 else {
+            return nil
+        }
+        let (end, overflow) = header.codeSignatureOffset.addingReportingOverflow(header.codeSignatureSize)
+        return overflow ? nil : Int(exactly: end)
     }
 }
 
@@ -186,7 +190,8 @@ extension DyldCacheRepresentable {
         guard let mapping = mappingInfo(forFileOffset: fileOffset) else {
             return nil
         }
-        return fileOffset - mapping.fileOffset + mapping.address
+        let (address, overflow) = mapping.address.addingReportingOverflow(fileOffset - mapping.fileOffset)
+        return overflow ? nil : address
     }
 
     public func mappingInfo(for address: UInt64) -> DyldCacheMappingInfo? {
@@ -199,6 +204,32 @@ extension DyldCacheRepresentable {
             }
         }
         return nil
+    }
+
+    /// Get mapping info containing the whole specified vmaddr range
+    ///
+    /// The range must not cross into another mapping. Within one mapping,
+    /// a distance from `mapping.address` is the same distance from
+    /// `mapping.fileOffset`, but the next mapping may start at an unrelated
+    /// file offset.
+    ///
+    /// The lookup starts from `mappingInfo(for: UInt64)`, so a conforming type's
+    /// own search, such as `FullDyldCache`'s binary search, is used.
+    ///
+    /// - Parameter range: vmaddr range
+    /// - Returns: mapping info, or `nil` if no single mapping contains the
+    ///   whole range. An empty range that starts at the end of a mapping
+    ///   is not contained in it.
+    public func mappingInfo(
+        for range: Range<UInt64>
+    ) -> DyldCacheMappingInfo? {
+        guard let mapping = mappingInfo(for: range.lowerBound) else {
+            return nil
+        }
+        guard range.upperBound - mapping.address <= mapping.size else {
+            return nil
+        }
+        return mapping
     }
 
     public func mappingInfo(

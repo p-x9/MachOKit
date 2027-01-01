@@ -22,10 +22,12 @@ public struct FilesetEntryCommand: LoadCommandWrapper {
 }
 
 extension FilesetEntryCommand {
-    public var virtualMemoryAddress: Int {
-        numericCast(layout.vmaddr)
+    /// Unslid virtual memory address of the entry (`vmaddr`).
+    public var virtualMemoryAddress: UInt64 {
+        layout.vmaddr
     }
 
+    /// File offset of the entry (`fileoff`).
     public var fileOffset: Int {
         numericCast(layout.fileoff)
     }

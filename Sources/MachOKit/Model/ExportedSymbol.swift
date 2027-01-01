@@ -10,29 +10,30 @@ import Foundation
 
 public struct ExportedSymbol: Sendable {
     public var name: String
-    /// Symbol offset from start of mach header (`MachO`)
-    /// Symbol offset from start of file (`MachOFile`)
-    public var offset: Int?
+    /// Symbol offset from start of mach header.
+    ///
+    /// For an absolute symbol, this is the symbol's value instead.
+    public var offset: UInt64?
 
     public var flags: ExportSymbolFlags
 
     public var ordinal: UInt?
     public var importedName: String?
 
-    public var stub: UInt?
-    public var resolverOffset: UInt?
+    public var stub: UInt64?
+    public var resolverOffset: UInt64?
 
     public var functionVariantTableIndex: UInt?
 
     /// Creates an exported symbol with its flags and optional export information.
     public init(
         name: String,
-        offset: Int? = nil,
+        offset: UInt64? = nil,
         flags: ExportSymbolFlags,
         ordinal: UInt? = nil,
         importedName: String? = nil,
-        stub: UInt? = nil,
-        resolverOffset: UInt? = nil,
+        stub: UInt64? = nil,
+        resolverOffset: UInt64? = nil,
         functionVariantTableIndex: UInt? = nil
     ) {
         self.name = name
@@ -51,7 +52,7 @@ extension ExportedSymbol {
     public func resolver(for machO: MachOImage) -> (@convention(c) () -> UInt)? {
         guard let resolverOffset else { return nil }
         return autoBitCast(
-            machO.ptr.advanced(by: numericCast(resolverOffset))
+            machO.ptr.advanced(by: Int(truncatingIfNeeded: resolverOffset))
         )
     }
 }

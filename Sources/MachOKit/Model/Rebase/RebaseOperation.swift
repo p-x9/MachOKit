@@ -14,19 +14,19 @@ public enum RebaseOperation: Sendable {
     /// REBASE_OPCODE_SET_TYPE_IMM
     case set_type_imm(RebaseType)
     /// REBASE_OPCODE_SET_SEGMENT_AND_OFFSET_ULEB
-    case set_segment_and_offset_uleb(segment: Int, offset: UInt)
+    case set_segment_and_offset_uleb(segment: Int, offset: UInt64)
     /// REBASE_OPCODE_ADD_ADDR_ULEB
-    case add_addr_uleb(offset: UInt)
+    case add_addr_uleb(offset: UInt64)
     /// REBASE_OPCODE_ADD_ADDR_IMM_SCALED
-    case add_addr_imm_scaled(scale: UInt)
+    case add_addr_imm_scaled(scale: UInt64)
     /// REBASE_OPCODE_DO_REBASE_IMM_TIMES
-    case do_rebase_imm_times(count: UInt)
+    case do_rebase_imm_times(count: UInt64)
     /// REBASE_OPCODE_DO_REBASE_ULEB_TIMES
-    case do_rebase_uleb_times(count: UInt)
+    case do_rebase_uleb_times(count: UInt64)
     /// REBASE_OPCODE_DO_REBASE_ADD_ADDR_ULEB
-    case do_rebase_add_addr_uleb(offset: UInt)
+    case do_rebase_add_addr_uleb(offset: UInt64)
     /// REBASE_OPCODE_DO_REBASE_ULEB_TIMES_SKIPPING_ULEB
-    case do_rebase_uleb_times_skipping_uleb(count: UInt, skip: UInt)
+    case do_rebase_uleb_times_skipping_uleb(count: UInt64, skip: UInt64)
 }
 
 extension RebaseOperation {
@@ -79,6 +79,27 @@ extension RebaseOperation {
     ) -> RebaseOperation? {
         guard !done, nextOffset < rebaseSize else { return nil }
 
+        guard let operation = decode(
+            basePointer: basePointer,
+            rebaseSize: rebaseSize,
+            nextOffset: &nextOffset
+        ) else {
+            done = true
+            return nil
+        }
+        if case .done = operation {
+            done = true
+        }
+        return operation
+    }
+}
+
+extension RebaseOperation {
+    private static func decode(
+        basePointer: UnsafePointer<UInt8>,
+        rebaseSize: Int,
+        nextOffset: inout Int
+    ) -> RebaseOperation? {
         let val = basePointer.advanced(by: nextOffset).pointee
         nextOffset += MemoryLayout<UInt8>.size
 
@@ -90,7 +111,6 @@ extension RebaseOperation {
 
         switch opcode {
         case .done:
-            done = true
             return .done
 
         case .set_type_imm:
@@ -98,49 +118,43 @@ extension RebaseOperation {
             return .set_type_imm(type ?? .pointer)
 
         case .set_segment_and_offset_uleb:
-            let (value, ulebSize) = basePointer
-                .advanced(by: nextOffset)
-                .readULEB128()
-            nextOffset += ulebSize
+            guard let value = basePointer.readULEB128(at: &nextOffset, maxOffset: rebaseSize) else {
+                return nil
+            }
             return .set_segment_and_offset_uleb(segment: Int(imm), offset: value)
 
         case .add_addr_uleb:
-            let (value, ulebSize) = basePointer
-                .advanced(by: nextOffset)
-                .readULEB128()
-            nextOffset += ulebSize
+            guard let value = basePointer.readULEB128(at: &nextOffset, maxOffset: rebaseSize) else {
+                return nil
+            }
             return .add_addr_uleb(offset: value)
 
         case .add_addr_imm_scaled:
-            return .add_addr_imm_scaled(scale: UInt(imm))
+            return .add_addr_imm_scaled(scale: UInt64(imm))
 
         case .do_rebase_imm_times:
-            return .do_rebase_imm_times(count: UInt(imm))
+            return .do_rebase_imm_times(count: UInt64(imm))
 
         case .do_rebase_uleb_times:
-            let (value, ulebSize) = basePointer
-                .advanced(by: nextOffset)
-                .readULEB128()
-            nextOffset += ulebSize
+            guard let value = basePointer.readULEB128(at: &nextOffset, maxOffset: rebaseSize) else {
+                return nil
+            }
             return .do_rebase_uleb_times(count: value)
 
         case .do_rebase_add_addr_uleb:
-            let (value, ulebSize) = basePointer
-                .advanced(by: nextOffset)
-                .readULEB128()
-            nextOffset += ulebSize
+            guard let value = basePointer.readULEB128(at: &nextOffset, maxOffset: rebaseSize) else {
+                return nil
+            }
             return .do_rebase_add_addr_uleb(offset: value)
 
         case .do_rebase_uleb_times_skipping_uleb:
-            let (value1, ulebSize1) = basePointer
-                .advanced(by: nextOffset)
-                .readULEB128()
-            nextOffset += ulebSize1
+            guard let value1 = basePointer.readULEB128(at: &nextOffset, maxOffset: rebaseSize) else {
+                return nil
+            }
 
-            let (value2, ulebSize2) = basePointer
-                .advanced(by: nextOffset)
-                .readULEB128()
-            nextOffset += ulebSize2
+            guard let value2 = basePointer.readULEB128(at: &nextOffset, maxOffset: rebaseSize) else {
+                return nil
+            }
             return .do_rebase_uleb_times_skipping_uleb(count: value1, skip: value2)
         }
     }

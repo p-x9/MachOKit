@@ -26,8 +26,8 @@ public struct ObjCHashTableObject: LayoutWrapper, Sendable {
 
 extension ObjCHashTableObject {
     /// Offset from start address of main cache to the Class/Protocol
-    public var offset: Int {
-        numericCast(layout.objectCacheOffset)
+    public var offset: UInt64 {
+        layout.objectCacheOffset
     }
 
     /// Index of the image containing the Class/Protocol
@@ -44,7 +44,7 @@ public struct ObjCObjectHashTableEntry: Sendable {
     /// class/protocol name
     public let name: String
     /// offset of name from start address of main cache
-    public let nameOffset: Int
+    public let nameOffset: UInt64
     /// Implementations of the class/protocol
     ///
     /// Contains multiple values if the name appears in more than one image.
@@ -157,14 +157,15 @@ extension ObjCObjectHashTableProtocol where Self: LayoutWrapper, Layout == objc_
     ) -> ObjCObjectHashTableEntry? {
         let geometry = _geometry
         guard let index = geometry.index(of: name, reader: reader),
-              let nameOffset = geometry.stringOffset(at: index, reader: reader),
+              let stringOffset = geometry.stringOffset(at: index, reader: reader),
+              let nameOffset = offset.adding(signed: numericCast(stringOffset)),
               let objects = geometry.objects(at: index, reader: reader) else {
             return nil
         }
         return .init(
             index: index,
             name: name,
-            nameOffset: offset + nameOffset,
+            nameOffset: nameOffset,
             objects: objects
         )
     }
@@ -174,15 +175,16 @@ extension ObjCObjectHashTableProtocol where Self: LayoutWrapper, Layout == objc_
         geometry: _ObjCStringHashTableGeometry,
         reader: some _ObjCHashTableReader
     ) -> ObjCObjectHashTableEntry? {
-        guard let nameOffset = geometry.stringOffset(at: index, reader: reader),
-              let name = reader.readString(at: nameOffset),
+        guard let stringOffset = geometry.stringOffset(at: index, reader: reader),
+              let name = reader.readString(at: stringOffset),
+              let nameOffset = offset.adding(signed: numericCast(stringOffset)),
               let objects = geometry.objects(at: index, reader: reader) else {
             return nil
         }
         return .init(
             index: index,
             name: name,
-            nameOffset: offset + nameOffset,
+            nameOffset: nameOffset,
             objects: objects
         )
     }
