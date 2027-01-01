@@ -33,12 +33,21 @@ jobs:
     name: Linux Test
     runs-on: ubuntu-22.04
     steps:
-      - name: Install Swift
-        uses: swift-actions/setup-swift@v2
-        with:
-          swift-version: '6.0.3'
+      - name: Checkout
+        uses: actions/checkout@v4
 
-      - uses: actions/checkout@v4
+      - name: Read .swift-version
+        id: swift-version
+        shell: bash
+        run: echo "version=$(cat .swift-version | xargs)" >> "$GITHUB_OUTPUT"
+
+      - name: Install Swift
+        uses: SwiftyLab/setup-swift@v1.14.0
+        with:
+          swift-version: ${{ steps.swift-version.outputs.version }}
+
+      - name: Show Swift version
+        run: swift --version
 
       - name: Build
         run: swift build
@@ -119,7 +128,8 @@ jobs:
 
   windows-build:
     name: Windows
-    runs-on: windows-2025
+    # Swift 6.3.2 ships Clang 21, but MSVC 14.52 requires Clang 22.
+    runs-on: windows-2022
     steps:
       - name: Checkout
         uses: actions/checkout@v4
