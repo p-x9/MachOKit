@@ -727,11 +727,21 @@ extension MachOImage {
     }
 
     public var classicBindingSymbols: [ClassicBindingSymbol]? {
-        _classicBindingSymbols(
-            addendLoader: { address in
-                UnsafeRawPointer(bitPattern: UInt(address))?
-                    .assumingMemoryBound(to: Int64.self)
-                    .pointee ?? 0
+        let vmaddrSlide = self.vmaddrSlide
+        return _classicBindingSymbols(
+            addendLoader: { segment, address, size in
+                // __PAGEZERO, for example, is not readable.
+                guard segment.initialProtection.contains(.read),
+                      let vmaddrSlide,
+                      let ptr = UnsafeRawPointer(
+                        unslidAddress: address,
+                        vmaddrSlide: vmaddrSlide
+                      ) else {
+                    return nil
+                }
+                return size == 8
+                    ? ptr.loadUnaligned(as: UInt64.self)
+                    : UInt64(ptr.loadUnaligned(as: UInt32.self))
             }
         )
     }

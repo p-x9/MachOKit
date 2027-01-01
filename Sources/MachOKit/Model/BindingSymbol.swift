@@ -36,7 +36,10 @@ public struct BindingSymbol: Sendable {
 
 extension BindingSymbol {
     public var bindSpecial: BindSpecial? {
-        .init(rawValue: BindSpecial.RawValue(libraryOrdinal))
+        guard let rawValue = BindSpecial.RawValue(exactly: libraryOrdinal) else {
+            return nil
+        }
+        return .init(rawValue: rawValue)
     }
 
     public func library(in machO: MachOImage) -> Dylib? {
@@ -48,7 +51,8 @@ extension BindingSymbol {
             return nil
         }
 
-        let index = Int(libraryOrdinal - 1)
+        guard libraryOrdinal > 0 else { return nil }
+        let index = libraryOrdinal - 1
         guard machO.dependencies.indices.contains(index) else {
             return nil
         }
@@ -63,7 +67,8 @@ extension BindingSymbol {
             }
         }
 
-        let index = Int(libraryOrdinal - 1)
+        guard libraryOrdinal > 0 else { return nil }
+        let index = libraryOrdinal - 1
         guard machO.dependencies.indices.contains(index) else {
             return nil
         }

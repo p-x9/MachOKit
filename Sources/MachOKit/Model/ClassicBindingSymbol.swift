@@ -13,6 +13,10 @@ public struct ClassicBindingSymbol: Sendable {
     /// Unslid virtual memory address of the bound location.
     public let address: UInt64
     public let symbolIndex: Int
+    /// Addend stored in the bound location.
+    ///
+    /// For a `MachOImage` that dyld has already bound, the location holds the
+    /// resolved address, so this is that address instead of the addend.
     public let addend: Int64
 
     /// Creates a classic binding from its type, address, symbol index, and addend.
