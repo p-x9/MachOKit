@@ -86,7 +86,8 @@ archive_project() {
         cp -r "$SWIFT_MODULE_PATH" \
         "$ARCHIVE_PATH.xcarchive/Products/usr/local/lib/$SCHEME.framework/Modules"
     else
-        local HEADERS=$(ls "Sources/$SCHEME/include")
+        local HEADERS
+        HEADERS=$(ls "Sources/$SCHEME/include")
         HEADERS_ARRAY=()
         while IFS= read -r line; do
             HEADERS_ARRAY+=("$line")
@@ -144,7 +145,8 @@ create_xcframework() {
 
 zip_xcframework() {
     local SCHEME=$1
-    local CUR=$(pwd)
+    local CUR
+    CUR=$(pwd)
     cd "$OUTPUT"
     zip -ry - "$SCHEME.xcframework" > "$SCHEME.xcframework.zip"
     cd "$CUR"
@@ -152,7 +154,8 @@ zip_xcframework() {
 
 print_checksum() {
     local SCHEME=$1
-    local CUR=$(pwd)
+    local CUR
+    CUR=$(pwd)
     cd "$OUTPUT"
     CHECKSUM=$(swift package compute-checksum "$SCHEME.xcframework.zip")
     echo "$SCHEME checksum:"

@@ -41,7 +41,8 @@ generate_symbol_graphs() {
   done
 
   if [ -d "./Sources/$scheme/include" ]; then
-    local HEADERS=$(ls "./Sources/$scheme/include")
+    local HEADERS
+    HEADERS=$(ls "./Sources/$scheme/include")
     while IFS= read -r header; do
         xcrun clang \
             -extract-api \
