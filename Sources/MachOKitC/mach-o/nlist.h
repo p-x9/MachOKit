@@ -75,7 +75,8 @@
  */
 struct nlist {
 	union {
-#ifndef __LP64__
+		/* MachOKit: Keep this union 4 bytes on LLP64 as well as LP64. */
+#if UINTPTR_MAX == UINT32_MAX
 		char *n_name;	/* for use when in-core */
 #endif
 		uint32_t n_strx;	/* index into the string table */
