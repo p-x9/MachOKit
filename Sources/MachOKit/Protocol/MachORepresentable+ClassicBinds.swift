@@ -5,10 +5,12 @@ extension MachORepresentable {
     ///
     /// dyld binds nothing in `MH_PRELOAD` images, and uses classic binds only
     /// when the image has neither opcode-based nor chained fixups.
+    /// `MH_OBJECT` files are not linked yet, and ld64 dyldinfo does not accept them.
     ///
     /// [dyld implementation](https://github.com/apple-oss-distributions/dyld/blob/fd8d0c4d52320ebf64db34f3cb280310d905c5ae/common/MachOAnalyzer.cpp#L4371-L4385)
+    /// [ld64 dyldinfo implementation](https://github.com/apple-oss-distributions/ld64/blob/59a99ab60399c5e6c49e6945a9e1049c42b71135/src/other/dyldinfo.cpp#L227-L245)
     internal var _usesClassicBinds: Bool {
-        header.fileType != .preload &&
+        header.fileType != .object && header.fileType != .preload &&
             !_hasOpcodeFixups && !_hasChainedFixupsLoadCommand
     }
 }
@@ -16,6 +18,11 @@ extension MachORepresentable {
 extension MachORepresentable where IndirectSymbols.Index == Int {
     public var classicLazyBindingSymbols: [ClassicBindingSymbol]? {
         guard _usesClassicBinds else { return [] }
+        // An empty table may have offset zero, which `indirectSymbols` cannot read.
+        guard let dysymtab = loadCommands.dysymtab,
+              dysymtab.nindirectsyms > 0 else {
+            return []
+        }
         guard let indirectSymbols else { return nil }
 
         var result: [ClassicBindingSymbol] = []
