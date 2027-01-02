@@ -110,22 +110,18 @@ extension MachORepresentable where IndirectSymbols.Index == Int {
     ) -> [ClassicBindingSymbol]? {
         guard _usesClassicBinds else { return [] }
 
-        let loadCommands = self.loadCommands
         let segments = self.segments.prefix { $0.segmentName != SEG_LINKEDIT }
 
-        guard let text: any SegmentCommandProtocol = loadCommands.text64 ?? loadCommands.text else {
-            return nil
-        }
         // https://github.com/apple-oss-distributions/ld64/blob/59a99ab60399c5e6c49e6945a9e1049c42b71135/src/other/dyldinfo.cpp#L2199
         // https://github.com/apple-oss-distributions/dyld/blob/fd8d0c4d52320ebf64db34f3cb280310d905c5ae/common/MachOAnalyzer.cpp#L1147-L1170
         // dyld searches only the segments before __LINKEDIT.
         // https://github.com/apple-oss-distributions/dyld/blob/fd8d0c4d52320ebf64db34f3cb280310d905c5ae/common/MachOAnalyzer.cpp#L1705
         // Use full-width addresses: kernel images live above Int.max.
         let extRelocBase: UInt64? = if header.flags.contains(.dylib_in_cache) {
-            text.virtualMemoryRange?.lowerBound
+            preferredLoadAddress
         } else if header.cpuType == .x86_64 {
             if header.fileType == .kextBundle {
-                text.virtualMemoryRange?.lowerBound
+                preferredLoadAddress
             } else {
                 segments.first(
                     where: { $0.initialProtection.contains(.write) }
@@ -137,8 +133,8 @@ extension MachORepresentable where IndirectSymbols.Index == Int {
 
         let symbols = self.symbols
 
-        // An x86_64 image may have no writable segment. In that case only
-        // external relocations lack a base; indirect symbols are independent.
+        // An image may have no __TEXT or, on x86_64, no writable segment. In that case
+        // only external relocations lack a base; indirect symbols are independent.
         if let extRelocBase, let externalRelocations, let cpu = header.cpuType {
             for relocation in externalRelocations {
                 guard case let .general(info) = relocation.info(for: cpu) else { continue }
