@@ -39,13 +39,15 @@ extension RelocationType {
             }
             self = .arm(type)
 
-        case .arm64:
+        // https://github.com/apple-oss-distributions/cctools/blob/e0d56624eca2a76c2ace4c21850df9e666de4ca5/otool/ofile_print.c#L7537-L7540
+        case .arm64, .arm64_32:
             guard let type = ARM64RelocationType(rawValue: rawValue) else {
                 return nil
             }
             self = .arm64(type)
 
-        case .powerpc:
+        // https://github.com/apple-oss-distributions/ld64/blob/59a99ab60399c5e6c49e6945a9e1049c42b71135/src/other/dyldinfo.cpp#L2225-L2232
+        case .powerpc, .powerpc64:
             guard let type = PPCRelocationType(rawValue: rawValue) else {
                 return nil
             }
