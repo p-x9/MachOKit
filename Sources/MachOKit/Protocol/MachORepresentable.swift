@@ -186,8 +186,9 @@ public protocol MachORepresentable {
     ///
     /// It is retrieved from ``externalRelocations`` and ``indirectSymbols``.
     ///
-    /// Like dyld, this is empty for `MH_PRELOAD` images and when the image uses
-    /// `LC_DYLD_INFO(_ONLY)` (see ``bindingSymbols``) or chained fixups (see ``dyldChainedFixups``).
+    /// This is empty for `MH_OBJECT` files. Like dyld, it is also empty for `MH_PRELOAD`
+    /// images, images without `LC_DYSYMTAB`, and images that use `LC_DYLD_INFO(_ONLY)`
+    /// (see ``bindingSymbols``) or chained fixups (see ``dyldChainedFixups``).
     ///
     /// dyld_info stopped printing classic fixups in dyld-1231.3, so the link
     /// points to dyld-1165.3.
@@ -201,8 +202,10 @@ public protocol MachORepresentable {
     ///
     /// It is retrieved from ``indirectSymbols``.
     ///
-    /// Like dyld, this is empty for `MH_PRELOAD` images and when the image uses
-    /// `LC_DYLD_INFO(_ONLY)` (see ``lazyBindingSymbols``) or chained fixups (see ``dyldChainedFixups``).
+    /// This is empty for `MH_OBJECT` files. Like dyld, it is also empty for `MH_PRELOAD`
+    /// images, images without `LC_DYSYMTAB`, and images that use `LC_DYLD_INFO(_ONLY)`
+    /// (see ``lazyBindingSymbols``) or chained fixups (see ``dyldChainedFixups``).
+    /// It is `nil` if the indirect symbol table cannot be read.
     ///
     /// dyld_info stopped printing classic fixups in dyld-1231.3, so the link
     /// points to dyld-1165.3.

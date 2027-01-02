@@ -5,10 +5,12 @@ extension MachORepresentable {
     ///
     /// dyld binds nothing in `MH_PRELOAD` images, and uses classic binds only
     /// when the image has neither opcode-based nor chained fixups.
+    /// `MH_OBJECT` files are not linked yet, and ld64 dyldinfo does not accept them.
     ///
     /// [dyld implementation](https://github.com/apple-oss-distributions/dyld/blob/fd8d0c4d52320ebf64db34f3cb280310d905c5ae/common/MachOAnalyzer.cpp#L4371-L4385)
+    /// [ld64 dyldinfo implementation](https://github.com/apple-oss-distributions/ld64/blob/59a99ab60399c5e6c49e6945a9e1049c42b71135/src/other/dyldinfo.cpp#L227-L245)
     internal var _usesClassicBinds: Bool {
-        header.fileType != .preload &&
+        header.fileType != .object && header.fileType != .preload &&
             !_hasOpcodeFixups && !_hasChainedFixupsLoadCommand
     }
 }
@@ -16,6 +18,11 @@ extension MachORepresentable {
 extension MachORepresentable where IndirectSymbols.Index == Int {
     public var classicLazyBindingSymbols: [ClassicBindingSymbol]? {
         guard _usesClassicBinds else { return [] }
+        // An empty table may have offset zero, which `indirectSymbols` cannot read.
+        guard let dysymtab = loadCommands.dysymtab,
+              dysymtab.nindirectsyms > 0 else {
+            return []
+        }
         guard let indirectSymbols else { return nil }
 
         var result: [ClassicBindingSymbol] = []
@@ -103,22 +110,18 @@ extension MachORepresentable where IndirectSymbols.Index == Int {
     ) -> [ClassicBindingSymbol]? {
         guard _usesClassicBinds else { return [] }
 
-        let loadCommands = self.loadCommands
         let segments = self.segments.prefix { $0.segmentName != SEG_LINKEDIT }
 
-        guard let text: any SegmentCommandProtocol = loadCommands.text64 ?? loadCommands.text else {
-            return nil
-        }
         // https://github.com/apple-oss-distributions/ld64/blob/59a99ab60399c5e6c49e6945a9e1049c42b71135/src/other/dyldinfo.cpp#L2199
         // https://github.com/apple-oss-distributions/dyld/blob/fd8d0c4d52320ebf64db34f3cb280310d905c5ae/common/MachOAnalyzer.cpp#L1147-L1170
         // dyld searches only the segments before __LINKEDIT.
         // https://github.com/apple-oss-distributions/dyld/blob/fd8d0c4d52320ebf64db34f3cb280310d905c5ae/common/MachOAnalyzer.cpp#L1705
         // Use full-width addresses: kernel images live above Int.max.
         let extRelocBase: UInt64? = if header.flags.contains(.dylib_in_cache) {
-            text.virtualMemoryRange?.lowerBound
+            preferredLoadAddress
         } else if header.cpuType == .x86_64 {
             if header.fileType == .kextBundle {
-                text.virtualMemoryRange?.lowerBound
+                preferredLoadAddress
             } else {
                 segments.first(
                     where: { $0.initialProtection.contains(.write) }
@@ -130,8 +133,8 @@ extension MachORepresentable where IndirectSymbols.Index == Int {
 
         let symbols = self.symbols
 
-        // An x86_64 image may have no writable segment. In that case only
-        // external relocations lack a base; indirect symbols are independent.
+        // An image may have no __TEXT or, on x86_64, no writable segment. In that case
+        // only external relocations lack a base; indirect symbols are independent.
         if let extRelocBase, let externalRelocations, let cpu = header.cpuType {
             for relocation in externalRelocations {
                 guard case let .general(info) = relocation.info(for: cpu) else { continue }
