@@ -1,4 +1,4 @@
-#ifdef __linux__
+#ifndef __APPLE__
 
 #ifndef MACH_O_LINUX_H_
 #define MACH_O_LINUX_H_
@@ -6,6 +6,15 @@
 #include <stdbool.h>
 #include <string.h>
 
+/*
+ * When updating the vendored Mach-O headers, preserve these layout
+ * changes unless the new headers already provide equivalent definitions.
+ *
+ * - loader.h and nlist.h keep lc_str.ptr and nlist.n_un.n_name only on
+ *   32-bit hosts. Both unions must stay 4 bytes even on LLP64 Windows.
+ * - loader.h uses uintptr_t for tlv_descriptor.key and .offset so each
+ *   field occupies one pointer-sized slot on LLP64.
+ */
 #include "../mach-o/fat.h"
 #include "../mach-o/loader.h"
 #include "../mach-o/nlist.h"

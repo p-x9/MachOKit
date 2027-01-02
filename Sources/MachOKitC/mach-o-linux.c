@@ -1,6 +1,24 @@
-#ifdef __linux__
+#ifndef __APPLE__
 
 #include "mach-o.h"
+#include <stddef.h>
+
+// Check the vendored headers against the Mach-O layouts on disk.
+_Static_assert(sizeof(struct nlist) == 12, "Invalid nlist size");
+_Static_assert(offsetof(struct nlist, n_type) == 4, "Invalid nlist.n_type offset");
+_Static_assert(sizeof(struct nlist_64) == 16, "Invalid nlist_64 size");
+_Static_assert(offsetof(struct nlist_64, n_value) == 8, "Invalid nlist_64.n_value offset");
+
+_Static_assert(sizeof(union lc_str) == 4, "Invalid lc_str size");
+_Static_assert(sizeof(struct dylib_command) == 24, "Invalid dylib_command size");
+_Static_assert(offsetof(struct dylib_command, dylib.timestamp) == 12,
+               "Invalid dylib_command timestamp offset");
+
+// A native TLV descriptor contains three pointer-sized fields.
+_Static_assert(sizeof(struct tlv_descriptor) == 3 * sizeof(uintptr_t),
+               "Invalid tlv_descriptor size");
+_Static_assert(offsetof(struct tlv_descriptor, offset) == 2 * sizeof(uintptr_t),
+               "Invalid tlv_descriptor offset field");
 
 OS_INLINE
 uint16_t OSSwapInt16(uint16_t data)

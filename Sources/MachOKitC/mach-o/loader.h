@@ -354,7 +354,8 @@ struct load_command {
  */
 union lc_str {
 	uint32_t	offset;	/* offset to the string */
-#ifndef __LP64__
+	/* MachOKit: Keep this union 4 bytes on LLP64 as well as LP64. */
+#if UINTPTR_MAX == UINT32_MAX
 	char		*ptr;	/* pointer to the string */
 #endif 
 };
@@ -1651,8 +1652,9 @@ struct data_in_code_entry {
 struct tlv_descriptor
 {
 	void*		(*thunk)(struct tlv_descriptor*);
-	unsigned long	key;
-	unsigned long	offset;
+	/* MachOKit: unsigned long is only 32 bits on 64-bit Windows. */
+	uintptr_t	key;
+	uintptr_t	offset;
 };
 
 /*
