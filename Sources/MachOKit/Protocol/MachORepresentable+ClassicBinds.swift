@@ -21,6 +21,7 @@ extension MachORepresentable where IndirectSymbols.Index == Int {
         var result: [ClassicBindingSymbol] = []
 
         let symbols = self.symbols
+        let segments = self.segments.prefix { $0.segmentName != SEG_LINKEDIT }
 
         for section in sections {
             let type = section.flags.type
@@ -36,7 +37,12 @@ extension MachORepresentable where IndirectSymbols.Index == Int {
                         continue
                     }
                     let pointerSize: UInt64 = is64Bit ? 8 : 4
-                    guard let address = _classicBindAddress(in: section, offset: pointerSize * UInt64(i)) else {
+                    guard let address = _classicBindAddress(
+                        in: section,
+                        slot: i,
+                        size: pointerSize,
+                        segments: segments
+                    ) else {
                         continue
                     }
                     result.append(
@@ -62,7 +68,12 @@ extension MachORepresentable where IndirectSymbols.Index == Int {
                           0 <= index && index < symbols.count else {
                         continue
                     }
-                    guard let address = _classicBindAddress(in: section, offset: 5 * UInt64(i)) else {
+                    guard let address = _classicBindAddress(
+                        in: section,
+                        slot: i,
+                        size: 5,
+                        segments: segments
+                    ) else {
                         continue
                     }
                     result.append(
@@ -132,6 +143,12 @@ extension MachORepresentable where IndirectSymbols.Index == Int {
                 // dyld adds r_address as a signed value.
                 // https://github.com/apple-oss-distributions/dyld/blob/fd8d0c4d52320ebf64db34f3cb280310d905c5ae/common/MachOAnalyzer.cpp#L1749
                 guard let address = extRelocBase.adding(signed: Int64(info.r_address)) else { continue }
+                // Like dyld, a slot is 8 bytes for r_length 3 and 4 bytes, zero-extended, otherwise.
+                // https://github.com/apple-oss-distributions/dyld/blob/fd8d0c4d52320ebf64db34f3cb280310d905c5ae/common/MachOAnalyzer.cpp#L1768
+                let size = info.length == .quad ? 8 : 4
+                guard let segment = _classicBindSegment(at: address, size: UInt64(size), in: segments) else {
+                    continue
+                }
                 let symbol = symbols[AnyIndex(symbolIndex)]
                 // dyld's forEachBind reads an addend from the slot for pointer
                 // relocations (r_type 0 on every architecture). As built for the app
@@ -143,17 +160,9 @@ extension MachORepresentable where IndirectSymbols.Index == Int {
                     isKextBranch = info.length == .long && info.isRelocatedPCRelative
                 }
                 var addend: Int64 = 0
-                if info.layout.r_type == 0 || isKextBranch {
-                    // Like dyld, read 8 bytes for r_length 3 and 4 bytes, zero-extended, otherwise.
-                    // https://github.com/apple-oss-distributions/dyld/blob/fd8d0c4d52320ebf64db34f3cb280310d905c5ae/common/MachOAnalyzer.cpp#L1768
-                    let size = info.length == .quad ? 8 : 4
-                    let segment = segments.first {
-                        guard let range = $0.virtualMemoryRange else { return false }
-                        return range.contains(address) && UInt64(size) <= range.upperBound - address
-                    }
-                    if let segment, let value = addendLoader(segment, address, size) {
-                        addend = Int64(bitPattern: value)
-                    }
+                if info.layout.r_type == 0 || isKextBranch,
+                   let value = addendLoader(segment, address, size) {
+                    addend = Int64(bitPattern: value)
                 }
                 // In prebound images the slot already points at the symbol, so ld64
                 // subtracts its prebound address. dyld does not.
@@ -187,7 +196,12 @@ extension MachORepresentable where IndirectSymbols.Index == Int {
                         continue
                     }
                     let pointerSize: UInt64 = is64Bit ? 8 : 4
-                    guard let address = _classicBindAddress(in: section, offset: pointerSize * UInt64(i)) else {
+                    guard let address = _classicBindAddress(
+                        in: section,
+                        slot: i,
+                        size: pointerSize,
+                        segments: segments
+                    ) else {
                         continue
                     }
                     result.append(
@@ -224,9 +238,38 @@ extension MachORepresentable where IndirectSymbols.Index == Int {
         return lowerBound ..< lowerBound + count
     }
 
-    /// Returns the unslid address of a slot in a section, or `nil` if it overflows.
-    private func _classicBindAddress(in section: any SectionProtocol, offset: UInt64) -> UInt64? {
-        let (address, overflow) = section.address.addingReportingOverflow(offset)
-        return overflow ? nil : address
+    /// Returns the unslid address of the `slot`-th entry of a section,
+    /// or `nil` if no segment contains it.
+    ///
+    /// [dyld implementation](https://github.com/apple-oss-distributions/dyld/blob/fd8d0c4d52320ebf64db34f3cb280310d905c5ae/common/MachOAnalyzer.cpp#L1791)
+    private func _classicBindAddress(
+        in section: any SectionProtocol,
+        slot: Int,
+        size: UInt64,
+        segments: ArraySlice<any SegmentCommandProtocol>
+    ) -> UInt64? {
+        let (address, overflow) = section.address
+            .addingReportingOverflow(size * UInt64(slot))
+        guard !overflow,
+              _classicBindSegment(at: address, size: size, in: segments) != nil else {
+            return nil
+        }
+        return address
+    }
+
+    /// Returns the segment that contains the whole slot.
+    ///
+    /// dyld rejects binds outside the segments before `__LINKEDIT`.
+    ///
+    /// [dyld implementation](https://github.com/apple-oss-distributions/dyld/blob/fd8d0c4d52320ebf64db34f3cb280310d905c5ae/common/MachOAnalyzer.cpp#L1113-L1123)
+    private func _classicBindSegment(
+        at address: UInt64,
+        size: UInt64,
+        in segments: ArraySlice<any SegmentCommandProtocol>
+    ) -> (any SegmentCommandProtocol)? {
+        segments.first {
+            guard let range = $0.virtualMemoryRange else { return false }
+            return range.contains(address) && size <= range.upperBound - address
+        }
     }
 }
