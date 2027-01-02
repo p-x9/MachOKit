@@ -116,21 +116,17 @@ extension MachORepresentable where IndirectSymbols.Index == Int {
 
         // An x86_64 image may have no writable segment. In that case only
         // external relocations lack a base; indirect symbols are independent.
-        if let extRelocBase, let externalRelocations {
+        if let extRelocBase, let externalRelocations, let cpu = header.cpuType {
             for relocation in externalRelocations {
-                // Preserve the high-bit check until bind addresses support signed offsets.
-                guard case let .general(info) = relocation.info(for: .any) else { continue }
+                guard case let .general(info) = relocation.info(for: cpu) else { continue }
                 guard let symbolIndex = info.symbolIndex,
                       0 <= symbolIndex && symbolIndex < symbols.count else {
                     continue
                 }
-                guard let cpu = header.cpuType,
-                      let type = info.type(for: cpu) else {
-                    continue
-                }
-                guard let offset = UInt64(exactly: info.r_address) else { continue }
-                let (address, overflow) = extRelocBase.addingReportingOverflow(offset)
-                guard !overflow else { continue }
+                guard let type = info.type(for: cpu) else { continue }
+                // dyld adds r_address as a signed value.
+                // https://github.com/apple-oss-distributions/dyld/blob/fd8d0c4d52320ebf64db34f3cb280310d905c5ae/common/MachOAnalyzer.cpp#L1749
+                guard let address = extRelocBase.adding(signed: Int64(info.r_address)) else { continue }
                 let symbol = symbols[AnyIndex(symbolIndex)]
                 // dyld's forEachBind reads an addend from the slot for pointer
                 // relocations (r_type 0 on every architecture). As built for the app
